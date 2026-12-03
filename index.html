@@ -1,0 +1,3043 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Hidayat Reader — PDF Flipbook, Scanner Kamera &amp; AI Gemini OCR</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            brand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              400: '#34d399',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+              900: '#064e3b'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: #0b1120;
+      color: #e2e8f0;
+      overflow-x: hidden;
+    }
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.5); }
+    ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.45); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(16, 185, 129, 0.65); }
+
+    /* 3D Flipbook Engine */
+    .flipbook-stage {
+      perspective: 2400px;
+      perspective-origin: 50% 50%;
+    }
+    .book-wrapper {
+      position: relative;
+      transform-style: preserve-3d;
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .book-spread {
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: stretch;
+      box-shadow: 0 28px 65px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.08);
+      border-radius: 6px;
+      background: #1e293b;
+      transform-style: preserve-3d;
+    }
+    .book-page {
+      position: relative;
+      background: #ffffff;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      transition: filter 0.25s ease;
+    }
+    .book-page.left-page {
+      border-radius: 6px 0 0 6px;
+      box-shadow: inset -18px 0 28px -12px rgba(0, 0, 0, 0.28);
+    }
+    .book-page.right-page {
+      border-radius: 0 6px 6px 0;
+      box-shadow: inset 18px 0 28px -12px rgba(0, 0, 0, 0.28);
+    }
+    .book-page.single-page {
+      border-radius: 6px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+    .book-spine {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 4px;
+      transform: translateX(-50%);
+      background: linear-gradient(90deg, rgba(0,0,0,0.35), rgba(255,255,255,0.18), rgba(0,0,0,0.35));
+      z-index: 15;
+      pointer-events: none;
+    }
+    .flip-leaf {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 50%;
+      transform-style: preserve-3d;
+      pointer-events: none;
+      z-index: 30;
+      display: none;
+    }
+    .flip-leaf.flip-next {
+      right: 0;
+      transform-origin: left center;
+      display: block;
+      animation: pageFlipNext 0.58s cubic-bezier(0.645, 0.045, 0.355, 1) forwards;
+    }
+    .flip-leaf.flip-prev {
+      left: 0;
+      transform-origin: right center;
+      display: block;
+      animation: pageFlipPrev 0.58s cubic-bezier(0.645, 0.045, 0.355, 1) forwards;
+    }
+    .flip-leaf.flip-single-next {
+      left: 0;
+      width: 100%;
+      transform-origin: left center;
+      display: block;
+      animation: pageFlipNext 0.48s cubic-bezier(0.645, 0.045, 0.355, 1) forwards;
+    }
+    .flip-leaf.flip-single-prev {
+      left: 0;
+      width: 100%;
+      transform-origin: right center;
+      display: block;
+      animation: pageFlipPrev 0.48s cubic-bezier(0.645, 0.045, 0.355, 1) forwards;
+    }
+    .flip-face {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+      background: #fff;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .flip-face.back {
+      transform: rotateY(180deg);
+      background: #f8fafc;
+    }
+    .flip-face::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, rgba(0,0,0,0.22), transparent 30%, transparent 70%, rgba(255,255,255,0.25));
+      pointer-events: none;
+    }
+    @keyframes pageFlipNext {
+      0% { transform: rotateY(0deg); box-shadow: 0 10px 25px rgba(0,0,0,0.35); }
+      50% { box-shadow: -25px 15px 40px rgba(0,0,0,0.45); }
+      100% { transform: rotateY(-180deg); box-shadow: 0 5px 15px rgba(0,0,0,0.15); }
+    }
+    @keyframes pageFlipPrev {
+      0% { transform: rotateY(0deg); box-shadow: 0 10px 25px rgba(0,0,0,0.35); }
+      50% { box-shadow: 25px 15px 40px rgba(0,0,0,0.45); }
+      100% { transform: rotateY(180deg); box-shadow: 0 5px 15px rgba(0,0,0,0.15); }
+    }
+
+    /* Reading Color Filters */
+    .read-theme-sepia canvas { filter: sepia(0.32) contrast(0.96) brightness(0.96); }
+    .read-theme-night canvas { filter: invert(0.9) hue-rotate(180deg) contrast(0.92); }
+
+    /* Page corner curl hint */
+    .page-hotspot {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 22%;
+      z-index: 20;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .page-hotspot.left { left: 0; }
+    .page-hotspot.right { right: 0; }
+    .page-hotspot:hover { background: rgba(16, 185, 129, 0.06); }
+
+    /* Camera scan guide */
+    .scan-reticle {
+      background-image:
+        linear-gradient(to right, rgba(52, 211, 153, 0.75) 3px, transparent 3px),
+        linear-gradient(to bottom, rgba(52, 211, 153, 0.75) 3px, transparent 3px),
+        linear-gradient(to left, rgba(52, 211, 153, 0.75) 3px, transparent 3px),
+        linear-gradient(to bottom, rgba(52, 211, 153, 0.75) 3px, transparent 3px),
+        linear-gradient(to right, rgba(52, 211, 153, 0.75) 3px, transparent 3px),
+        linear-gradient(to top, rgba(52, 211, 153, 0.75) 3px, transparent 3px),
+        linear-gradient(to left, rgba(52, 211, 153, 0.75) 3px, transparent 3px),
+        linear-gradient(to top, rgba(52, 211, 153, 0.75) 3px, transparent 3px);
+      background-position: 0 0, 0 0, 100% 0, 100% 0, 0 100%, 0 100%, 100% 100%, 100% 100%;
+      background-size: 28px 28px;
+      background-repeat: no-repeat;
+    }
+    .scan-laser {
+      position: absolute;
+      left: 0; right: 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, #34d399, transparent);
+      box-shadow: 0 0 12px #10b981;
+      animation: scanSweep 2.6s ease-in-out infinite;
+    }
+    @keyframes scanSweep {
+      0%, 100% { top: 8%; opacity: 0.4; }
+      50% { top: 92%; opacity: 1; }
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-950 text-slate-100 selection:bg-emerald-500/30">
+
+  <!-- TOP NAVIGATION BAR -->
+  <header class="sticky top-0 z-40 glass-panel border-b border-slate-800/80">
+    <div class="max-w-7xl mx-auto px-3 sm:px-5 h-16 flex items-center justify-between gap-2">
+      <!-- Brand -->
+      <div class="flex items-center gap-2.5 shrink-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 via-teal-500 to-cyan-600 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+          <i data-lucide="book-open-check" class="w-5 h-5 text-slate-950"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <h1 class="font-extrabold text-base sm:text-lg tracking-tight text-white leading-none">Hidayat Reader</h1>
+            <span class="hidden sm:inline-block text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">AI Suite</span>
+          </div>
+          <p class="text-[11px] text-slate-400 hidden sm:block leading-tight mt-0.5">Flipbook 3D • Kamera Scanner • Gemini OCR</p>
+        </div>
+      </div>
+
+      <!-- Desktop Tabs -->
+      <nav class="hidden md:flex items-center gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800 shrink-0" id="desktopNav">
+        <button data-tab="library" class="nav-btn whitespace-nowrap px-2.5 lg:px-3 py-1.5 rounded-lg text-xs lg:text-sm font-medium flex items-center gap-1.5 transition">
+          <i data-lucide="library" class="w-4 h-4 shrink-0"></i>
+          <span>Koleksi PDF</span>
+          <span id="navCountBadge" class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300">0</span>
+        </button>
+        <button data-tab="flipbook" class="nav-btn whitespace-nowrap px-2.5 lg:px-3 py-1.5 rounded-lg text-xs lg:text-sm font-medium flex items-center gap-1.5 transition">
+          <i data-lucide="book-open" class="w-4 h-4 shrink-0"></i>
+          <span>Flipbook 3D</span>
+        </button>
+        <button data-tab="scanner" class="nav-btn whitespace-nowrap px-2.5 lg:px-3 py-1.5 rounded-lg text-xs lg:text-sm font-medium flex items-center gap-1.5 transition">
+          <i data-lucide="scan-line" class="w-4 h-4 shrink-0"></i>
+          <span>Scan Kamera</span>
+        </button>
+        <button data-tab="ocr" class="nav-btn whitespace-nowrap px-2.5 lg:px-3 py-1.5 rounded-lg text-xs lg:text-sm font-medium flex items-center gap-1.5 transition">
+          <i data-lucide="sparkles" class="w-4 h-4 shrink-0"></i>
+          <span>AI Gemini OCR</span>
+        </button>
+        <button data-tab="storage" class="nav-btn whitespace-nowrap px-2.5 lg:px-3 py-1.5 rounded-lg text-xs lg:text-sm font-medium flex items-center gap-1.5 transition">
+          <i data-lucide="hard-drive" class="w-4 h-4 shrink-0"></i>
+          <span>Penyimpanan</span>
+        </button>
+      </nav>
+
+      <!-- Right Actions -->
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btnOpenSettings" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition" title="Pengaturan API Gemini">
+          <span id="geminiStatusDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span class="hidden sm:inline">Gemini AI</span>
+          <i data-lucide="settings" class="w-3.5 h-3.5 text-slate-400"></i>
+        </button>
+        <label class="cursor-pointer px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition shadow-md shadow-emerald-500/20">
+          <i data-lucide="upload" class="w-4 h-4"></i>
+          <span>Buka PDF</span>
+          <input type="file" id="quickPdfUpload" accept=".pdf,application/pdf" multiple class="hidden" />
+        </label>
+      </div>
+    </div>
+
+    <!-- Mobile Bottom-Style Sub Nav -->
+    <div class="md:hidden flex items-center justify-around border-t border-slate-800/80 bg-slate-900/95 px-1 py-1.5" id="mobileNav">
+      <button data-tab="library" class="nav-btn flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-medium">
+        <i data-lucide="library" class="w-4 h-4"></i><span>Koleksi</span>
+      </button>
+      <button data-tab="flipbook" class="nav-btn flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-medium">
+        <i data-lucide="book-open" class="w-4 h-4"></i><span>Flipbook</span>
+      </button>
+      <button data-tab="scanner" class="nav-btn flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-medium">
+        <i data-lucide="scan-line" class="w-4 h-4"></i><span>Scan</span>
+      </button>
+      <button data-tab="ocr" class="nav-btn flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-medium">
+        <i data-lucide="sparkles" class="w-4 h-4"></i><span>AI OCR</span>
+      </button>
+      <button data-tab="storage" class="nav-btn flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-medium">
+        <i data-lucide="hard-drive" class="w-4 h-4"></i><span>Simpan</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN CONTENT WORKSPACE -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 py-5">
+
+    <!-- ==================== TAB 1: KOLEKSI PDF (LIBRARY) ==================== -->
+    <section id="tab-library" class="tab-panel space-y-5">
+      <!-- Hero / Quick Action Bar -->
+      <div class="rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/50 border border-slate-800 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="space-y-1.5 max-w-2xl">
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs font-medium">
+            <i data-lucide="layers" class="w-3.5 h-3.5"></i>
+            <span>Pustaka Dokumen &amp; Hasil Scan</span>
+          </div>
+          <h2 class="text-xl sm:text-2xl font-bold text-white tracking-tight">Kumpulan PDF &amp; Flipbook Interaktif</h2>
+          <p class="text-sm text-slate-400">Kelola dokumen hasil scan kamera maupun PDF dari penyimpanan perangkat Anda. Klik dokumen mana saja untuk membukanya dalam tampilan <strong class="text-emerald-300">Flipbook 3D</strong> atau ekstrak teksnya dengan <strong class="text-cyan-300">AI Gemini OCR</strong>.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button id="btnLibGoScan" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm flex items-center gap-2 transition shadow-lg shadow-emerald-500/20">
+            <i data-lucide="camera" class="w-4 h-4"></i>
+            <span>Scan Dokumen Baru</span>
+          </button>
+          <button id="btnLibGoOcr" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-medium text-sm flex items-center gap-2 transition">
+            <i data-lucide="sparkles" class="w-4 h-4 text-cyan-400"></i>
+            <span>OCR PDF</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Filter & Search Bar -->
+      <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div class="relative flex-1 max-w-md">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+          <input id="libSearchInput" type="text" placeholder="Cari judul dokumen atau teks OCR..." class="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-900 border border-slate-800 focus:border-emerald-500/60 focus:outline-none text-sm text-slate-100 placeholder-slate-500" />
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button data-filter="all" class="lib-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Semua</button>
+          <button data-filter="scan" class="lib-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200">Hasil Scan</button>
+          <button data-filter="device" class="lib-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200">Dari Perangkat</button>
+          <button data-filter="demo" class="lib-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200">Contoh</button>
+        </div>
+      </div>
+
+      <!-- Drag & Drop Zone -->
+      <div id="pdfDropZone" class="rounded-2xl border-2 border-dashed border-slate-800 hover:border-emerald-500/50 bg-slate-900/40 p-4 text-center transition cursor-pointer">
+        <div class="flex flex-col sm:flex-row items-center justify-center gap-2 text-xs sm:text-sm text-slate-400">
+          <i data-lucide="file-up" class="w-5 h-5 text-emerald-400"></i>
+          <span>Seret &amp; lepas file <strong class="text-slate-200">.PDF</strong> di sini, atau klik untuk mengimpor dari penyimpanan perangkat</span>
+        </div>
+      </div>
+
+      <!-- Bookshelf / PDF Cards Grid -->
+      <div id="libraryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        <!-- Populated dynamically -->
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: FLIPBOOK 3D READER ==================== -->
+    <section id="tab-flipbook" class="tab-panel hidden space-y-4">
+      <!-- Flipbook Toolbar -->
+      <div class="glass-panel rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex items-center gap-2 min-w-0">
+          <select id="flipDocSelect" class="bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-sm font-medium text-slate-100 max-w-[200px] sm:max-w-[280px] truncate focus:outline-none focus:border-emerald-500">
+            <option value="">Pilih Dokumen PDF...</option>
+          </select>
+          <span id="flipPageIndicator" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-emerald-300 shrink-0">Hal 0 / 0</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="btnFlipMode" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5" title="Ganti Mode 2 Halaman / 1 Halaman">
+            <i data-lucide="columns-2" class="w-3.5 h-3.5 text-emerald-400"></i>
+            <span id="lblFlipMode">2 Halaman</span>
+          </button>
+          <button id="btnFlipTheme" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5" title="Tema Baca: Asli / Sepia / Malam">
+            <i data-lucide="sun-moon" class="w-3.5 h-3.5 text-amber-400"></i>
+            <span id="lblFlipTheme">Asli</span>
+          </button>
+          <div class="flex items-center bg-slate-900 border border-slate-700 rounded-lg overflow-hidden">
+            <button id="btnZoomOut" class="px-2 py-1.5 hover:bg-slate-800 text-slate-300" title="Perkecil"><i data-lucide="zoom-out" class="w-3.5 h-3.5"></i></button>
+            <span id="lblZoom" class="px-2 text-xs font-semibold text-slate-200">100%</span>
+            <button id="btnZoomIn" class="px-2 py-1.5 hover:bg-slate-800 text-slate-300" title="Perbesar"><i data-lucide="zoom-in" class="w-3.5 h-3.5"></i></button>
+          </div>
+          <button id="btnFlipSound" class="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-emerald-400" title="Suara Balik Kertas">
+            <i data-lucide="volume-2" class="w-4 h-4"></i>
+          </button>
+          <button id="btnAutoFlip" class="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1" title="Putar Otomatis">
+            <i data-lucide="play" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Auto</span>
+          </button>
+          <button id="btnFlipBookmark" class="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300" title="Tandai Halaman">
+            <i data-lucide="bookmark" class="w-4 h-4"></i>
+          </button>
+          <button id="btnFlipOcrPanel" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-xs font-semibold text-cyan-300 flex items-center gap-1.5" title="OCR Halaman Ini dengan AI Gemini">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+            <span>AI OCR</span>
+          </button>
+          <button id="btnFlipFullscreen" class="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300" title="Layar Penuh">
+            <i data-lucide="maximize-2" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Flipbook Viewport + Side OCR Drawer -->
+      <div id="flipbookContainer" class="relative rounded-2xl bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 border border-slate-800 overflow-hidden flex flex-col lg:flex-row min-h-[540px]">
+        <!-- Stage -->
+        <div class="flex-1 flex flex-col items-center justify-between p-4 sm:p-6 relative overflow-auto">
+          <!-- Book Stage -->
+          <div class="flipbook-stage w-full flex-1 flex items-center justify-center py-3">
+            <div id="bookWrapper" class="book-wrapper">
+              <div id="bookSpread" class="book-spread">
+                <!-- Left Page -->
+                <div id="leftPageBox" class="book-page left-page">
+                  <canvas id="canvasLeft" class="max-w-full max-h-full block"></canvas>
+                  <div class="page-hotspot left" id="hotspotPrev" title="Halaman Sebelumnya"></div>
+                  <span id="leftPageNum" class="absolute bottom-2 left-3 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-900/70 text-white"></span>
+                </div>
+                <!-- Spine -->
+                <div id="bookSpine" class="book-spine"></div>
+                <!-- Right Page -->
+                <div id="rightPageBox" class="book-page right-page">
+                  <canvas id="canvasRight" class="max-w-full max-h-full block"></canvas>
+                  <div class="page-hotspot right" id="hotspotNext" title="Halaman Berikutnya"></div>
+                  <span id="rightPageNum" class="absolute bottom-2 right-3 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-900/70 text-white"></span>
+                </div>
+                <!-- 3D Animated Flip Leaf Overlay -->
+                <div id="flipLeaf" class="flip-leaf">
+                  <div class="flip-face front"><canvas id="flipFrontCanvas" class="w-full h-full object-contain"></canvas></div>
+                  <div class="flip-face back"><canvas id="flipBackCanvas" class="w-full h-full object-contain"></canvas></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom Navigation Controls -->
+          <div class="w-full max-w-2xl mt-3 flex flex-col gap-2.5">
+            <div class="flex items-center justify-center gap-3">
+              <button id="btnFirstPage" class="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300" title="Halaman Pertama">
+                <i data-lucide="chevrons-left" class="w-4 h-4"></i>
+              </button>
+              <button id="btnPrevPage" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm font-semibold text-white flex items-center gap-1.5 transition">
+                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                <span>Sebelumnya</span>
+              </button>
+              <input id="flipPageSlider" type="range" min="1" max="1" value="1" class="flex-1 accent-emerald-500 cursor-pointer" />
+              <button id="btnNextPage" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-sm font-semibold text-slate-950 flex items-center gap-1.5 transition shadow-md shadow-emerald-500/20">
+                <span>Berikutnya</span>
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              </button>
+              <button id="btnLastPage" class="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300" title="Halaman Terakhir">
+                <i data-lucide="chevrons-right" class="w-4 h-4"></i>
+              </button>
+            </div>
+            <!-- Thumbnail Strip -->
+            <div id="flipThumbStrip" class="flex items-center gap-2 overflow-x-auto pb-1 pt-1 px-1">
+              <!-- Thumbnails injected here -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Collapsible Side OCR Panel inside Flipbook -->
+        <aside id="flipOcrDrawer" class="hidden w-full lg:w-80 border-t lg:border-t-0 lg:border-l border-slate-800 bg-slate-900/95 p-4 flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-white flex items-center gap-1.5">
+              <i data-lucide="sparkles" class="w-4 h-4 text-cyan-400"></i>
+              <span>Teks OCR Halaman</span>
+            </h3>
+            <button id="btnCloseFlipOcr" class="p-1 rounded-lg hover:bg-slate-800 text-slate-400">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <p class="text-xs text-slate-400">Ekstrak teks langsung dari halaman Flipbook aktif menggunakan AI Gemini OCR atau mesin lokal.</p>
+          <button id="btnRunFlipPageOcr" class="w-full py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:opacity-95 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition">
+            <i data-lucide="scan-text" class="w-4 h-4"></i>
+            <span>Ekstrak Halaman Aktif</span>
+          </button>
+          <textarea id="flipOcrOutput" rows="12" placeholder="Hasil teks OCR akan muncul di sini..." class="w-full flex-1 rounded-xl bg-slate-950 border border-slate-800 p-3 text-xs text-slate-200 leading-relaxed focus:outline-none focus:border-cyan-500 resize-none"></textarea>
+          <div class="flex gap-2">
+            <button id="btnCopyFlipOcr" class="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center justify-center gap-1">
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i><span>Salin</span>
+            </button>
+            <button id="btnSendFlipOcrToTab" class="flex-1 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-cyan-300 flex items-center justify-center gap-1">
+              <i data-lucide="external-link" class="w-3.5 h-3.5"></i><span>Buka Studio OCR</span>
+            </button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: SCANNER KAMERA & KONVERSI ==================== -->
+    <section id="tab-scanner" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- Left: Camera Feed & Controls (7 cols) -->
+        <div class="lg:col-span-7 space-y-4">
+          <div class="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden">
+            <!-- Camera Top Bar -->
+            <div class="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span id="camLiveBadge" class="w-2.5 h-2.5 rounded-full bg-slate-600"></span>
+                <h2 class="text-sm font-bold text-white">Studio Kamera Scanner</h2>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <select id="camDeviceSelect" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-200 max-w-[160px] truncate">
+                  <option value="">Pilih Lensa Kamera</option>
+                </select>
+                <select id="camResSelect" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200">
+                  <option value="hd">HD 720p</option>
+                  <option value="fhd" selected>Full HD 1080p</option>
+                  <option value="4k">4K Ultra HD</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Video Viewport -->
+            <div class="relative bg-black aspect-[4/3] w-full flex items-center justify-center overflow-hidden">
+              <video id="cameraVideo" autoplay playsinline muted class="w-full h-full object-cover hidden"></video>
+
+              <!-- Standby Overlay -->
+              <div id="cameraStandby" class="text-center p-6 space-y-3 max-w-md">
+                <div class="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                  <i data-lucide="camera" class="w-7 h-7"></i>
+                </div>
+                <h3 class="text-base font-bold text-white">Siap Memindai Dokumen</h3>
+                <p class="text-xs text-slate-400">Aktifkan kamera live dengan kontrol Flash, Zoom &amp; Lensa, gunakan kamera bawaan HP, impor foto, atau coba simulasi dokumen.</p>
+                <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button id="btnStartCamera" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 transition">
+                    <i data-lucide="video" class="w-4 h-4"></i><span>Aktifkan Kamera Live</span>
+                  </button>
+                  <label class="cursor-pointer px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 font-medium text-xs flex items-center gap-1.5 transition">
+                    <i data-lucide="smartphone" class="w-4 h-4 text-emerald-400"></i><span>Kamera Bawaan (HD)</span>
+                    <input type="file" id="nativeCameraInput" accept="image/*" capture="environment" class="hidden" />
+                  </label>
+                </div>
+              </div>
+
+              <!-- Document Alignment Reticle Overlay -->
+              <div id="camGridOverlay" class="pointer-events-none absolute inset-6 scan-reticle hidden">
+                <div class="scan-laser"></div>
+              </div>
+
+              <!-- Timer Countdown Overlay -->
+              <div id="camCountdownOverlay" class="hidden absolute inset-0 bg-black/50 flex items-center justify-center">
+                <span id="camCountdownNum" class="text-7xl font-black text-emerald-400 drop-shadow-lg">3</span>
+              </div>
+            </div>
+
+            <!-- Hardware Controls Bar -->
+            <div class="p-3.5 bg-slate-950/70 border-t border-slate-800 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <button id="btnToggleCamera" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5">
+                    <i data-lucide="power" class="w-3.5 h-3.5 text-emerald-400"></i>
+                    <span id="lblToggleCamera">Mulai</span>
+                  </button>
+                  <button id="btnSwitchFacing" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1" title="Ganti Kamera Depan/Belakang">
+                    <i data-lucide="switch-camera" class="w-3.5 h-3.5"></i><span>Balik</span>
+                  </button>
+                  <button id="btnToggleTorch" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1" title="Flash / Senter">
+                    <i data-lucide="zap" class="w-3.5 h-3.5"></i><span>Flash</span>
+                  </button>
+                  <button id="btnToggleGrid" class="px-2.5 py-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-xs font-medium text-emerald-300 flex items-center gap-1" title="Bingkai Dokumen">
+                    <i data-lucide="grid-3x3" class="w-3.5 h-3.5"></i><span>Bingkai</span>
+                  </button>
+                  <button id="btnToggleTimer" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1" title="Timer Otomatis">
+                    <i data-lucide="timer" class="w-3.5 h-3.5"></i><span id="lblTimer">0d</span>
+                  </button>
+                </div>
+
+                <!-- Zoom Control -->
+                <div class="flex items-center gap-2">
+                  <i data-lucide="zoom-in" class="w-3.5 h-3.5 text-slate-400"></i>
+                  <input id="camZoomSlider" type="range" min="1" max="4" step="0.1" value="1" class="w-24 accent-emerald-500" />
+                  <span id="lblCamZoom" class="text-xs font-mono text-slate-300 w-8">1.0x</span>
+                </div>
+              </div>
+
+              <!-- Primary Capture + Import + Demo Row -->
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <label class="cursor-pointer px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5">
+                    <i data-lucide="image-plus" class="w-4 h-4 text-cyan-400"></i>
+                    <span>Impor Foto</span>
+                    <input type="file" id="scanImageImport" accept="image/*" multiple class="hidden" />
+                  </label>
+                  <button id="btnDemoScan" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-amber-300 flex items-center gap-1.5">
+                    <i data-lucide="wand-2" class="w-4 h-4"></i>
+                    <span>Simulasi Scan</span>
+                  </button>
+                </div>
+                <button id="btnCaptureFrame" class="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm flex items-center gap-2 transition shadow-lg shadow-emerald-500/25">
+                  <i data-lucide="aperture" class="w-4 h-4"></i>
+                  <span>Jepret Dokumen</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Filter & Image Enhancement Panel -->
+          <div class="rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                <i data-lucide="sliders-horizontal" class="w-4 h-4 text-emerald-400"></i>
+                <span>Peningkatan Kualitas Scan</span>
+              </h3>
+              <span id="selectedScanLabel" class="text-xs text-slate-400">Belum ada halaman dipilih</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5" id="filterBtnGroup">
+              <button data-scanfilter="original" class="scan-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Asli</button>
+              <button data-scanfilter="magic" class="scan-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">Dokumen Tajam</button>
+              <button data-scanfilter="bw" class="scan-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">Hitam Putih (B&amp;W)</button>
+              <button data-scanfilter="gray" class="scan-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">Abu-abu</button>
+              <button id="btnRotateScan" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1 ml-auto">
+                <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i><span>Putar 90°</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Scanned Pages Queue & Multi-Format Export (5 cols) -->
+        <div class="lg:col-span-5 flex flex-col gap-4">
+          <div class="rounded-2xl bg-slate-900 border border-slate-800 p-4 flex-1 flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                <i data-lucide="files" class="w-4 h-4 text-emerald-400"></i>
+                <span>Antrean Halaman Scan (<span id="scanQueueCount">0</span>)</span>
+              </h3>
+              <button id="btnClearScanQueue" class="text-xs text-rose-400 hover:text-rose-300 font-medium">Bersihkan</button>
+            </div>
+
+            <div class="space-y-1.5">
+              <label class="text-xs text-slate-400 font-medium">Nama Dokumen Hasil Scan</label>
+              <input id="scanDocTitle" type="text" value="Scan_Dokumen_Hidayat" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-emerald-500" />
+            </div>
+
+            <!-- Scanned Pages List -->
+            <div id="scanPagesList" class="flex-1 min-h-[200px] max-h-[340px] overflow-y-auto grid grid-cols-2 gap-2.5 p-1">
+              <div class="col-span-2 flex flex-col items-center justify-center text-center py-10 text-slate-500 border border-dashed border-slate-800 rounded-xl">
+                <i data-lucide="scan" class="w-8 h-8 mb-2 opacity-50"></i>
+                <p class="text-xs">Belum ada halaman dipindai.<br />Jepret dari kamera, impor foto, atau klik <strong>Simulasi Scan</strong>.</p>
+              </div>
+            </div>
+
+            <!-- Action Buttons: Save to Flipbook Library + Convert Formats -->
+            <div class="pt-3 border-t border-slate-800 space-y-2.5">
+              <button id="btnSaveScanToLibrary" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition shadow-lg shadow-emerald-500/20">
+                <i data-lucide="book-plus" class="w-4 h-4"></i>
+                <span>Simpan PDF ke Koleksi Flipbook</span>
+              </button>
+
+              <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 pt-1">Konversi &amp; Unduh Multi-Format</p>
+              <div class="grid grid-cols-2 gap-2">
+                <button id="btnExportPdf" class="py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="file-text" class="w-4 h-4"></i><span>Konversi PDF</span>
+                </button>
+                <button id="btnExportTxt" class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="file-type" class="w-4 h-4 text-amber-400"></i><span>Konversi TXT</span>
+                </button>
+                <button id="btnExportDocx" class="py-2 px-3 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="file-code-2" class="w-4 h-4"></i><span>Konversi DOCX</span>
+                </button>
+                <button id="btnExportXlsx" class="py-2 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="file-spreadsheet" class="w-4 h-4"></i><span>Konversi XLSX</span>
+                </button>
+              </div>
+              <button id="btnSendScanToOcr" class="w-full py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="sparkles" class="w-4 h-4"></i><span>Kirim ke Mesin AI Gemini OCR</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: AI GEMINI OCR STUDIO ==================== -->
+    <section id="tab-ocr" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- Left: Source Selector & Engine Config (5 cols) -->
+        <div class="lg:col-span-5 space-y-4">
+          <div class="rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-4">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <div class="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
+                  <i data-lucide="sparkles" class="w-4 h-4"></i>
+                </div>
+                <div>
+                  <h2 class="text-sm font-bold text-white">Mesin AI Gemini OCR</h2>
+                  <p class="text-[11px] text-slate-400">Ekstraksi teks, tabel &amp; dokumen cerdas</p>
+                </div>
+              </div>
+              <span id="ocrEngineBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">Mode Lokal</span>
+            </div>
+
+            <!-- Input Source Picker -->
+            <div class="space-y-2">
+              <label class="text-xs font-semibold text-slate-300">1. Pilih Sumber Dokumen</label>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="cursor-pointer p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="folder-open" class="w-4 h-4 text-emerald-400"></i>
+                  <span>PDF / Gambar HP</span>
+                  <input type="file" id="ocrFileUpload" accept=".pdf,image/*" class="hidden" />
+                </label>
+                <label class="cursor-pointer p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-xs font-medium text-slate-200 flex items-center justify-center gap-1.5 transition">
+                  <i data-lucide="camera" class="w-4 h-4 text-cyan-400"></i>
+                  <span>Scan Kamera Langsung</span>
+                  <input type="file" id="ocrDirectCam" accept="image/*" capture="environment" class="hidden" />
+                </label>
+              </div>
+              <div class="flex gap-2">
+                <select id="ocrLibrarySelect" class="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500">
+                  <option value="">Atau pilih dari Koleksi PDF tersimpan...</option>
+                </select>
+                <input id="ocrPageRange" type="text" value="1" placeholder="Hal (mis: 1 atau 1-3)" class="w-24 bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-slate-200 text-center focus:outline-none focus:border-cyan-500" title="Nomor halaman PDF (misal: 1 atau 1-3 atau all)" />
+              </div>
+            </div>
+
+            <!-- OCR Preview Thumbnail -->
+            <div id="ocrPreviewBox" class="rounded-xl bg-slate-950 border border-slate-800 p-3 flex items-center gap-3">
+              <canvas id="ocrPreviewCanvas" width="72" height="96" class="w-16 h-20 rounded-lg bg-slate-900 border border-slate-800 object-contain shrink-0"></canvas>
+              <div class="min-w-0 flex-1">
+                <p id="ocrSourceName" class="text-xs font-semibold text-white truncate">Belum ada sumber dipilih</p>
+                <p id="ocrSourceMeta" class="text-[11px] text-slate-400 mt-0.5">Unggah PDF/gambar, foto langsung, atau pilih dari koleksi.</p>
+              </div>
+            </div>
+
+            <!-- Engine & Mode Selection -->
+            <div class="space-y-2.5">
+              <label class="text-xs font-semibold text-slate-300">2. Pengaturan Mesin &amp; Mode OCR</label>
+              <div class="grid grid-cols-2 gap-2">
+                <select id="ocrEngineSelect" class="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-slate-200">
+                  <option value="gemini">AI Gemini Vision (Super)</option>
+                  <option value="tesseract">Tesseract Lokal (Offline)</option>
+                </select>
+                <select id="ocrModeSelect" class="bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2 text-xs text-slate-200">
+                  <option value="accurate">Teks Akurat &amp; Rapi</option>
+                  <option value="table">Ekstrak Tabel (Excel)</option>
+                  <option value="summary">OCR + Ringkasan AI</option>
+                  <option value="translate_id">OCR + Terjemah ke ID</option>
+                </select>
+              </div>
+              <div class="flex items-center justify-between text-[11px] text-slate-400 px-1">
+                <span>Model: <strong id="ocrModelLabel" class="text-cyan-300">gemini-2.5-flash</strong></span>
+                <button id="btnOcrOpenApiKey" class="text-emerald-400 hover:underline font-medium">Atur API Key Gemini →</button>
+              </div>
+            </div>
+
+            <!-- Run OCR Button -->
+            <button id="btnRunOcr" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 hover:opacity-95 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 transition shadow-lg shadow-cyan-500/20">
+              <i data-lucide="sparkles" class="w-4 h-4"></i>
+              <span>Jalankan AI Gemini OCR</span>
+            </button>
+
+            <!-- Progress Bar -->
+            <div id="ocrProgressWrap" class="hidden space-y-1.5">
+              <div class="flex items-center justify-between text-xs">
+                <span id="ocrProgressText" class="text-cyan-300 font-medium">Memproses halaman...</span>
+                <span id="ocrProgressPct" class="font-mono text-slate-300">0%</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                <div id="ocrProgressBar" class="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-300" style="width:0%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: OCR Output Editor & Export (7 cols) -->
+        <div class="lg:col-span-7 flex flex-col">
+          <div class="rounded-2xl bg-slate-900 border border-slate-800 p-4 flex-1 flex flex-col gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                <i data-lucide="file-text" class="w-4 h-4 text-cyan-400"></i>
+                <span>Hasil Ekstraksi Teks OCR</span>
+                <span id="ocrWordCount" class="text-[11px] font-normal px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">0 kata</span>
+              </h3>
+              <div class="flex items-center gap-1.5">
+                <button id="btnCopyOcr" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i><span>Salin</span>
+                </button>
+                <button id="btnClearOcr" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-rose-300 flex items-center gap-1">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i><span>Hapus</span>
+                </button>
+              </div>
+            </div>
+
+            <textarea id="ocrResultTextarea" rows="15" placeholder="Hasil OCR akan ditampilkan di sini. Anda dapat menyunting teks sebelum mengekspornya ke TXT, DOCX, XLSX, atau PDF..." class="w-full flex-1 rounded-xl bg-slate-950 border border-slate-800 p-4 text-sm text-slate-100 leading-relaxed font-mono focus:outline-none focus:border-cyan-500 resize-y"></textarea>
+
+            <!-- Export OCR to Formats -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+              <span class="text-xs text-slate-400 font-medium">Ekspor Hasil OCR:</span>
+              <div class="flex flex-wrap gap-2">
+                <button id="btnOcrExportTxt" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-amber-300 flex items-center gap-1.5">
+                  <i data-lucide="file-type" class="w-3.5 h-3.5"></i><span>.TXT</span>
+                </button>
+                <button id="btnOcrExportDocx" class="px-3 py-1.5 rounded-lg bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/30 text-xs font-semibold text-blue-300 flex items-center gap-1.5">
+                  <i data-lucide="file-code-2" class="w-3.5 h-3.5"></i><span>.DOCX</span>
+                </button>
+                <button id="btnOcrExportXlsx" class="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
+                  <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i><span>.XLSX</span>
+                </button>
+                <button id="btnOcrExportPdf" class="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-semibold text-rose-300 flex items-center gap-1.5">
+                  <i data-lucide="file-text" class="w-3.5 h-3.5"></i><span>.PDF</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: PENYIMPANAN & INTEGRASI PERANGKAT ==================== -->
+    <section id="tab-storage" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Storage Quota Card -->
+        <div class="rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Penyimpanan Lokal (IndexedDB)</span>
+            <i data-lucide="database" class="w-5 h-5 text-emerald-400"></i>
+          </div>
+          <div class="text-2xl font-extrabold text-white" id="storageUsedLabel">0 KB</div>
+          <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+            <div id="storageQuotaBar" class="h-full bg-emerald-500 rounded-full" style="width: 5%"></div>
+          </div>
+          <p id="storageDocCountLabel" class="text-xs text-slate-400">0 dokumen tersimpan permanen di browser</p>
+        </div>
+
+        <!-- Device Folder Integration Card -->
+        <div class="rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Folder Penyimpanan Perangkat</span>
+            <i data-lucide="folder-sync" class="w-5 h-5 text-cyan-400"></i>
+          </div>
+          <div id="deviceFolderStatus" class="text-sm font-bold text-slate-200">Belum terhubung</div>
+          <p class="text-xs text-slate-400">Hubungkan folder lokal agar hasil scan &amp; ekspor langsung tersimpan ke penyimpanan perangkat Anda.</p>
+          <button id="btnConnectFolder" class="w-full py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+            <i data-lucide="folder-plus" class="w-4 h-4"></i>
+            <span>Hubungkan Folder Perangkat</span>
+          </button>
+        </div>
+
+        <!-- Backup & Restore Card -->
+        <div class="rounded-2xl bg-slate-900 border border-slate-800 p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Cadangkan &amp; Pulihkan</span>
+            <i data-lucide="archive" class="w-5 h-5 text-amber-400"></i>
+          </div>
+          <p class="text-xs text-slate-400">Ekspor seluruh koleksi PDF &amp; hasil OCR ke satu file cadangan atau impor dari perangkat lain.</p>
+          <div class="flex gap-2">
+            <button id="btnBackupAll" class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 flex items-center justify-center gap-1">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i><span>Backup</span>
+            </button>
+            <label class="cursor-pointer flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-emerald-300 flex items-center justify-center gap-1">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i><span>Pulihkan</span>
+              <input type="file" id="restoreBackupInput" accept=".json" class="hidden" />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Detailed Stored Files Table -->
+      <div class="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+          <h3 class="text-sm font-bold text-white">Daftar File Tersimpan</h3>
+          <button id="btnResetDemoDocs" class="text-xs text-emerald-400 hover:underline font-medium">+ Muat Ulang Contoh PDF</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-950/70 text-slate-400 uppercase tracking-wider border-b border-slate-800">
+              <tr>
+                <th class="px-4 py-3">Nama Dokumen</th>
+                <th class="px-4 py-3">Sumber</th>
+                <th class="px-4 py-3">Halaman</th>
+                <th class="px-4 py-3">Ukuran</th>
+                <th class="px-4 py-3">Tanggal</th>
+                <th class="px-4 py-3 text-right">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="storageTableBody" class="divide-y divide-slate-800/70 text-slate-200">
+              <!-- Populated dynamically -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- GEMINI AI SETTINGS MODAL -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-700 p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white flex items-center gap-2">
+          <i data-lucide="sparkles" class="w-5 h-5 text-cyan-400"></i>
+          <span>Konfigurasi AI Gemini OCR</span>
+        </h3>
+        <button id="btnCloseSettings" class="p-1 rounded-lg hover:bg-slate-800 text-slate-400">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <p class="text-xs text-slate-400 leading-relaxed">
+        Masukkan API Key Google Gemini Anda untuk mengaktifkan <strong class="text-cyan-300">Mesin AI Gemini OCR</strong> (ekstraksi teks akurat, tabel otomatis ke Excel, ringkasan &amp; terjemahan). Key disimpan lokal di browser Anda. Tanpa API Key, aplikasi otomatis menggunakan mesin OCR lokal Tesseract.
+      </p>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Gemini API Key</label>
+          <input id="inputGeminiKey" type="password" placeholder="AIzaSy..." class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-cyan-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Model Gemini Vision</label>
+          <select id="selectGeminiModel" class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-cyan-500">
+            <option value="gemini-2.5-flash">gemini-2.5-flash (Cepat &amp; Super Akurat)</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro (Presisi Dokumen Kompleks)</option>
+            <option value="gemini-2.0-flash">gemini-2.0-flash (Stabil)</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button id="btnClearGeminiKey" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-rose-300">Hapus Key</button>
+        <button id="btnSaveGeminiKey" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs">Simpan Pengaturan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFIRM DELETE MODAL -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-2xl bg-slate-900 border border-slate-700 p-5 space-y-4 shadow-2xl">
+      <h3 class="text-base font-bold text-white">Konfirmasi Hapus</h3>
+      <p id="confirmModalMsg" class="text-xs text-slate-300 leading-relaxed">Hapus dokumen ini dari penyimpanan?</p>
+      <div class="flex justify-end gap-2">
+        <button id="btnConfirmCancel" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200">Batal</button>
+        <button id="btnConfirmOk" class="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs">Hapus</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+  <!-- ==================== APPLICATION LOGIC ==================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      // Configure PDF.js worker
+      if (window.pdfjsLib) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+
+      // ==================== STATE ====================
+      const state = {
+        activeTab: 'library',
+        docs: [], // { id, name, source, createdAt, pageCount, size, pdfBase64, thumbDataUrl, ocrText, bookmarks: [] }
+        libFilter: 'all',
+        libSearch: '',
+        // Flipbook state
+        currentDocId: null,
+        pdfDocInstance: null,
+        totalPages: 0,
+        currentPage: 1,
+        spreadMode: window.innerWidth >= 768 ? 'double' : 'single',
+        readTheme: 'original', // original | sepia | night
+        zoom: 1.0,
+        soundEnabled: true,
+        autoFlipTimer: null,
+        isFlipping: false,
+        // Camera & Scanner state
+        cameraStream: null,
+        cameraFacing: 'environment',
+        torchOn: false,
+        gridOn: true,
+        timerSec: 0,
+        scannedPages: [], // { id, rawDataUrl, processedDataUrl, filter, rotation }
+        selectedScanIdx: -1,
+        // OCR state
+        ocrSourceImages: [], // array of dataURLs to OCR
+        ocrSourceTitle: '',
+        ocrLinkedDocId: null,
+        // Device storage handle
+        deviceDirHandle: null,
+        // Gemini settings
+        geminiApiKey: '',
+        geminiModel: 'gemini-2.5-flash',
+        // Pending confirm callback
+        confirmCallback: null
+      };
+
+      // Safe localStorage helpers
+      function lsGet(key, fallback = '') {
+        try { return localStorage.getItem(key) || fallback; } catch (e) { return fallback; }
+      }
+      function lsSet(key, val) {
+        try { localStorage.setItem(key, val); } catch (e) {}
+      }
+      function lsRemove(key) {
+        try { localStorage.removeItem(key); } catch (e) {}
+      }
+
+      // ==================== TOAST NOTIFICATIONS ====================
+      function showToast(message, type = 'info') {
+        const container = document.getElementById('toastContainer');
+        const colors = {
+          success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
+          error: 'bg-rose-950/95 border-rose-500/50 text-rose-200',
+          warning: 'bg-amber-950/95 border-amber-500/50 text-amber-200',
+          info: 'bg-slate-900/95 border-slate-700 text-slate-200'
+        };
+        const el = document.createElement('div');
+        el.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border text-xs font-medium shadow-xl transition-all duration-300 ${colors[type] || colors.info}`;
+        el.textContent = message;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transform = 'translateY(8px)';
+          setTimeout(() => el.remove(), 300);
+        }, 3200);
+      }
+
+      // ==================== WEB AUDIO PAGE-TURN SOUND ====================
+      let audioCtx = null;
+      function playPageFlipSound() {
+        if (!state.soundEnabled) return;
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          const duration = 0.18;
+          const bufferSize = audioCtx.sampleRate * duration;
+          const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            const env = Math.sin((i / bufferSize) * Math.PI);
+            data[i] = (Math.random() * 2 - 1) * env * 0.16;
+          }
+          const noise = audioCtx.createBufferSource();
+          noise.buffer = buffer;
+          const filter = audioCtx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(1400, audioCtx.currentTime);
+          filter.frequency.exponentialRampToValueAtTime(600, audioCtx.currentTime + duration);
+          filter.Q.value = 1.2;
+          noise.connect(filter);
+          filter.connect(audioCtx.destination);
+          noise.start();
+        } catch (e) {}
+      }
+
+      // ==================== INDEXEDDB STORAGE ====================
+      const DB_NAME = 'HidayatReaderDB';
+      const DB_STORE = 'documents';
+      let dbInstance = null;
+
+      function openDB() {
+        return new Promise((resolve) => {
+          if (!window.indexedDB) { resolve(null); return; }
+          try {
+            const req = indexedDB.open(DB_NAME, 1);
+            req.onupgradeneeded = (e) => {
+              const db = e.target.result;
+              if (!db.objectStoreNames.contains(DB_STORE)) {
+                db.createObjectStore(DB_STORE, { keyPath: 'id' });
+              }
+            };
+            req.onsuccess = (e) => { dbInstance = e.target.result; resolve(dbInstance); };
+            req.onerror = () => resolve(null);
+          } catch (e) { resolve(null); }
+        });
+      }
+
+      function dbGetAll() {
+        return new Promise((resolve) => {
+          if (!dbInstance) { resolve([]); return; }
+          try {
+            const tx = dbInstance.transaction(DB_STORE, 'readonly');
+            const req = tx.objectStore(DB_STORE).getAll();
+            req.onsuccess = () => resolve(req.result || []);
+            req.onerror = () => resolve([]);
+          } catch (e) { resolve([]); }
+        });
+      }
+
+      function dbPut(doc) {
+        return new Promise((resolve) => {
+          if (!dbInstance) { resolve(false); return; }
+          try {
+            const tx = dbInstance.transaction(DB_STORE, 'readwrite');
+            tx.objectStore(DB_STORE).put(doc);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+          } catch (e) { resolve(false); }
+        });
+      }
+
+      function dbDelete(id) {
+        return new Promise((resolve) => {
+          if (!dbInstance) { resolve(false); return; }
+          try {
+            const tx = dbInstance.transaction(DB_STORE, 'readwrite');
+            tx.objectStore(DB_STORE).delete(id);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+          } catch (e) { resolve(false); }
+        });
+      }
+
+      // ==================== UTILITIES ====================
+      function formatBytes(bytes) {
+        if (!bytes || bytes < 1024) return (bytes || 0) + ' B';
+        if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / 1048576).toFixed(2) + ' MB';
+      }
+
+      function formatDate(iso) {
+        try {
+          return new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+        } catch (e) { return '-'; }
+      }
+
+      function base64ToUint8Array(base64) {
+        const clean = base64.includes(',') ? base64.split(',')[1] : base64;
+        const bin = atob(clean);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return bytes;
+      }
+
+      function arrayBufferToBase64(buffer) {
+        const bytes = new Uint8Array(buffer);
+        let binary = '';
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+        }
+        return btoa(binary);
+      }
+
+      async function saveBlobToDevice(blob, filename) {
+        // If user connected a Device Folder via File System Access API, write there directly
+        if (state.deviceDirHandle) {
+          try {
+            const fileHandle = await state.deviceDirHandle.getFileHandle(filename, { create: true });
+            const writable = await fileHandle.createWritable();
+            await writable.write(blob);
+            await writable.close();
+            showToast(`Tersimpan langsung ke folder perangkat: ${filename}`, 'success');
+            return;
+          } catch (e) {
+            // Fallback to standard download
+          }
+        }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 300);
+        showToast(`Mengunduh ${filename}`, 'success');
+      }
+
+      function copyTextToClipboard(text) {
+        if (!text) { showToast('Tidak ada teks untuk disalin', 'warning'); return; }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(
+            () => showToast('Teks berhasil disalin ke clipboard', 'success'),
+            () => fallbackCopy(text)
+          );
+        } else {
+          fallbackCopy(text);
+        }
+      }
+
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('Teks berhasil disalin ke clipboard', 'success');
+        } catch (e) {
+          showToast('Gagal menyalin teks', 'error');
+        }
+        ta.remove();
+      }
+
+      // ==================== GENERATE REALISTIC SAMPLE PDFs ====================
+      function makeCoverThumb(bgHex, accentHex, tag, title, subtitle) {
+        const c = document.createElement('canvas');
+        c.width = 360;
+        c.height = 480;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = bgHex;
+        ctx.fillRect(0, 0, 360, 480);
+        ctx.fillStyle = accentHex;
+        ctx.fillRect(0, 0, 18, 480);
+        ctx.fillStyle = accentHex;
+        ctx.font = 'bold 13px Inter, sans-serif';
+        ctx.fillText(tag, 38, 72);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 28px Inter, sans-serif';
+        const words = title.split(' ');
+        let y = 122;
+        for (let i = 0; i < words.length; i += 2) {
+          ctx.fillText(words.slice(i, i + 2).join(' '), 38, y);
+          y += 36;
+        }
+        ctx.fillStyle = 'rgba(226,232,240,0.8)';
+        ctx.font = '14px Inter, sans-serif';
+        ctx.fillText(subtitle, 38, y + 14);
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.fillRect(38, 250, 286, 150);
+        ctx.fillStyle = 'rgba(255,255,255,0.65)';
+        ctx.font = '12px Inter, sans-serif';
+        ctx.fillText('• Flipbook 3D Interaktif', 54, 288);
+        ctx.fillText('• Scan Kamera & Multi-Format', 54, 316);
+        ctx.fillText('• AI Gemini Vision OCR', 54, 344);
+        ctx.fillText('• Integrasi Penyimpanan Lokal', 54, 372);
+        return c.toDataURL('image/jpeg', 0.85);
+      }
+
+      function makeMinimalFallbackPdfBase64(title) {
+        const safe = String(title || 'Hidayat Reader').replace(/[()\\]/g, '');
+        const pdfStr = `%PDF-1.4
+1 0 obj<< /Type /Catalog /Pages 2 0 R >>endobj
+2 0 obj<< /Type /Pages /Kids [3 0 R] /Count 1 >>endobj
+3 0 obj<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>endobj
+4 0 obj<< /Length 64 >>stream
+BT /F1 20 Tf 50 760 Td (${safe}) Tj ET
+endstream endobj
+5 0 obj<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000356 00000 n 
+trailer<< /Size 6 /Root 1 0 R >>
+startxref
+426
+%%EOF`;
+        return btoa(pdfStr);
+      }
+
+      async function createSamplePdfs() {
+        if (!window.jspdf) {
+          return [
+            {
+              id: 'demo-panduan-hidayat',
+              name: 'Panduan Lengkap Hidayat Reader 2026.pdf',
+              source: 'demo',
+              createdAt: new Date().toISOString(),
+              pageCount: 4,
+              size: 14820,
+              pdfBase64: makeMinimalFallbackPdfBase64('Hidayat Reader 2026'),
+              thumbDataUrl: makeCoverThumb('#0f172a', '#10b981', 'DOKUMEN RESMI • 2026', 'HIDAYAT READER', 'Panduan Flipbook 3D & AI OCR'),
+              ocrText: 'HIDAYAT READER - Panduan Flipbook 3D, Scanner Kamera & AI Gemini OCR.',
+              bookmarks: [1]
+            },
+            {
+              id: 'demo-laporan-rekap',
+              name: 'Laporan Rekapitulasi Arsip Q4 2026.pdf',
+              source: 'demo',
+              createdAt: new Date(Date.now() - 86400000).toISOString(),
+              pageCount: 4,
+              size: 12450,
+              pdfBase64: makeMinimalFallbackPdfBase64('Laporan Rekapitulasi Q4 2026'),
+              thumbDataUrl: makeCoverThumb('#1e3a8a', '#38bdf8', 'ARSIP SCAN • Q4 2026', 'LAPORAN REKAPITULASI', 'Dokumen Multi-Halaman Flipbook'),
+              ocrText: 'LAPORAN REKAPITULASI Q4 2026 - Ringkasan dokumen terpindai.',
+              bookmarks: []
+            }
+          ];
+        }
+        const { jsPDF } = window.jspdf;
+        const samples = [];
+
+        // Sample 1: Panduan Hidayat Reader (4 pages)
+        const doc1 = new jsPDF({ unit: 'mm', format: 'a4' });
+        // Page 1 Cover
+        doc1.setFillColor(15, 23, 42);
+        doc1.rect(0, 0, 210, 297, 'F');
+        doc1.setFillColor(16, 185, 129);
+        doc1.rect(0, 0, 12, 297, 'F');
+        doc1.setTextColor(52, 211, 153);
+        doc1.setFontSize(12);
+        doc1.text('DOKUMEN RESMI • EDISI 2026', 28, 45);
+        doc1.setTextColor(255, 255, 255);
+        doc1.setFontSize(32);
+        doc1.text('HIDAYAT READER', 28, 72);
+        doc1.setFontSize(16);
+        doc1.setTextColor(148, 163, 184);
+        doc1.text('Panduan Flipbook 3D, Scanner Kamera & AI Gemini OCR', 28, 86);
+        doc1.setDrawColor(16, 185, 129);
+        doc1.setLineWidth(1);
+        doc1.line(28, 96, 175, 96);
+        doc1.setFillColor(30, 41, 59);
+        doc1.roundedRect(28, 115, 152, 82, 4, 4, 'F');
+        doc1.setTextColor(226, 232, 240);
+        doc1.setFontSize(12);
+        doc1.text('Fitur Unggulan:', 38, 132);
+        doc1.setFontSize(11);
+        doc1.text('1. Pemindaian Dokumen Live Kamera HD (Flash, Zoom, Lensa)', 38, 146);
+        doc1.text('2. Konversi Otomatis ke PDF, TXT, DOCX & XLSX', 38, 158);
+        doc1.text('3. AI Gemini Vision OCR + Cadangan Offline Tesseract', 38, 170);
+        doc1.text('4. Tampilan Flipbook 3D Interaktif & Penyimpanan Perangkat', 38, 182);
+        doc1.setFontSize(10);
+        doc1.setTextColor(100, 116, 139);
+        doc1.text('Halaman 1 — Sampul Depan', 28, 275);
+
+        // Page 2
+        doc1.addPage();
+        doc1.setFillColor(248, 250, 252);
+        doc1.rect(0, 0, 210, 297, 'F');
+        doc1.setFillColor(16, 185, 129);
+        doc1.rect(0, 0, 210, 22, 'F');
+        doc1.setTextColor(255, 255, 255);
+        doc1.setFontSize(13);
+        doc1.text('BAB 1 — PEMINDAI KAMERA & KONVERSI MULTI-FORMAT', 18, 14);
+        doc1.setTextColor(15, 23, 42);
+        doc1.setFontSize(12);
+        doc1.text('Integrasi Kamera Perangkat Penuh', 18, 40);
+        doc1.setFontSize(10.5);
+        doc1.setTextColor(51, 65, 85);
+        doc1.text(doc1.splitTextToSize(
+          'Hidayat Reader terhubung langsung ke perangkat keras kamera Anda. Anda dapat memilih lensa depan atau belakang, mengaktifkan lampu Flash/Torch, mengatur zoom hingga 4x, serta menggunakan kamera bawaan HP untuk ketajaman maksimal.',
+          174
+        ), 18, 50);
+        doc1.setFillColor(236, 253, 245);
+        doc1.roundedRect(18, 82, 174, 66, 3, 3, 'F');
+        doc1.setTextColor(4, 120, 87);
+        doc1.setFontSize(11);
+        doc1.text('Tabel Format Konversi yang Didukung:', 24, 94);
+        doc1.setTextColor(30, 41, 59);
+        doc1.setFontSize(10);
+        doc1.text('Format    | Kegunaan Utama                                  | Status', 24, 106);
+        doc1.text('----------|-------------------------------------------------|--------', 24, 112);
+        doc1.text('PDF       | Dokumen cetak, arsip & tampilan Flipbook 3D     | Aktif', 24, 120);
+        doc1.text('DOCX      | Dokumen Microsoft Word siap sunting             | Aktif', 24, 128);
+        doc1.text('XLSX      | Tabel & laporan keuangan Microsoft Excel        | Aktif', 24, 136);
+        doc1.text('TXT       | Teks murni ringan hasil ekstraksi AI OCR        | Aktif', 24, 144);
+        doc1.setTextColor(100, 116, 139);
+        doc1.text('Halaman 2', 18, 282);
+
+        // Page 3
+        doc1.addPage();
+        doc1.setFillColor(255, 255, 255);
+        doc1.rect(0, 0, 210, 297, 'F');
+        doc1.setFillColor(6, 182, 212);
+        doc1.rect(0, 0, 210, 22, 'F');
+        doc1.setTextColor(255, 255, 255);
+        doc1.setFontSize(13);
+        doc1.text('BAB 2 — MESIN SUPER AI GEMINI OCR', 18, 14);
+        doc1.setTextColor(15, 23, 42);
+        doc1.setFontSize(12);
+        doc1.text('Cara Menggunakan AI Gemini OCR', 18, 40);
+        doc1.setFontSize(10.5);
+        doc1.setTextColor(51, 65, 85);
+        doc1.text(doc1.splitTextToSize(
+          'Buka menu pengaturan Gemini AI di pojok kanan atas untuk memasukkan API Key Gemini Anda. Setelah aktif, Anda dapat mengekstrak teks dari file PDF perangkat maupun foto kamera langsung dengan akurasi tinggi, termasuk membaca tabel terstruktur untuk langsung diekspor menjadi file Excel (.xlsx).',
+          174
+        ), 18, 50);
+        doc1.setTextColor(15, 23, 42);
+        doc1.setFontSize(11);
+        doc1.text('Contoh Data Tabel untuk Uji OCR ke Excel:', 18, 92);
+        doc1.setFontSize(10);
+        doc1.text('No | Nama Barang            | Qty | Harga Satuan | Total', 18, 104);
+        doc1.text('1  | Kertas A4 80gsm Rim    | 12  | Rp 52.000    | Rp 624.000', 18, 114);
+        doc1.text('2  | Tinta Printer Hitam    | 5   | Rp 95.000    | Rp 475.000', 18, 124);
+        doc1.text('3  | Map Binder Dokumen     | 20  | Rp 18.500    | Rp 370.000', 18, 134);
+        doc1.text('4  | Scanner Stand Lipat    | 2   | Rp 145.000   | Rp 290.000', 18, 144);
+        doc1.setTextColor(100, 116, 139);
+        doc1.text('Halaman 3', 18, 282);
+
+        // Page 4 Back Cover
+        doc1.addPage();
+        doc1.setFillColor(15, 23, 42);
+        doc1.rect(0, 0, 210, 297, 'F');
+        doc1.setTextColor(52, 211, 153);
+        doc1.setFontSize(18);
+        doc1.text('Siap Membaca Lebih Cerdas?', 105, 130, { align: 'center' });
+        doc1.setTextColor(148, 163, 184);
+        doc1.setFontSize(11);
+        doc1.text('Gunakan tombol panah keyboard atau klik tepi halaman', 105, 144, { align: 'center' });
+        doc1.text('untuk membalik halaman Flipbook 3D dengan mulus.', 105, 152, { align: 'center' });
+        doc1.setTextColor(100, 116, 139);
+        doc1.setFontSize(10);
+        doc1.text('Hidayat Reader © 2026 • Halaman 4', 105, 275, { align: 'center' });
+
+        const buf1 = doc1.output('arraybuffer');
+        const b64_1 = arrayBufferToBase64(buf1);
+        const thumb1 = (await renderPdfFirstPageThumb(b64_1)) || makeCoverThumb('#0f172a', '#10b981', 'DOKUMEN RESMI • 2026', 'HIDAYAT READER', 'Panduan Flipbook 3D & AI OCR');
+        samples.push({
+          id: 'demo-panduan-hidayat',
+          name: 'Panduan Lengkap Hidayat Reader 2026.pdf',
+          source: 'demo',
+          createdAt: new Date().toISOString(),
+          pageCount: 4,
+          size: buf1.byteLength,
+          pdfBase64: b64_1,
+          thumbDataUrl: thumb1,
+          ocrText: 'HIDAYAT READER - Panduan Flipbook 3D, Scanner Kamera & AI Gemini OCR. Fitur: Scan Kamera HD, Konversi PDF/TXT/DOCX/XLSX, AI Gemini OCR, Flipbook 3D.',
+          bookmarks: [1]
+        });
+
+        // Sample 2: Laporan Operasional (4 pages)
+        const doc2 = new jsPDF({ unit: 'mm', format: 'a4' });
+        doc2.setFillColor(30, 58, 138);
+        doc2.rect(0, 0, 210, 297, 'F');
+        doc2.setTextColor(255, 255, 255);
+        doc2.setFontSize(26);
+        doc2.text('LAPORAN REKAPITULASI', 24, 90);
+        doc2.setFontSize(16);
+        doc2.setTextColor(191, 219, 254);
+        doc2.text('Dokumen Arsip Scan • Q4 2026', 24, 106);
+        doc2.setFontSize(11);
+        doc2.text('Contoh dokumen laporan multi-halaman untuk menguji', 24, 130);
+        doc2.text('Flipbook 3D, Bookmark, dan ekstraksi AI Gemini OCR.', 24, 138);
+
+        for (let p = 2; p <= 4; p++) {
+          doc2.addPage();
+          doc2.setFillColor(255, 255, 255);
+          doc2.rect(0, 0, 210, 297, 'F');
+          doc2.setFillColor(30, 58, 138);
+          doc2.rect(0, 0, 210, 18, 'F');
+          doc2.setTextColor(255, 255, 255);
+          doc2.setFontSize(11);
+          doc2.text(`LAPORAN REKAPITULASI — BAGIAN ${p - 1}`, 18, 12);
+          doc2.setTextColor(15, 23, 42);
+          doc2.setFontSize(13);
+          doc2.text(`Ringkasan Data Periode Bulan ${p + 8} / 2026`, 18, 36);
+          doc2.setFontSize(10.5);
+          doc2.setTextColor(51, 65, 85);
+          doc2.text(`Total Dokumen Terpindai : ${120 + p * 18} berkas`, 18, 52);
+          doc2.text(`Akurasi OCR Rata-rata   : 99.${p}%`, 18, 62);
+          doc2.text(`Status Penyimpanan      : Tersinkronisasi ke Perangkat`, 18, 72);
+          doc2.setTextColor(100, 116, 139);
+          doc2.text(`Halaman ${p} dari 4`, 18, 282);
+        }
+
+        const buf2 = doc2.output('arraybuffer');
+        const b64_2 = arrayBufferToBase64(buf2);
+        const thumb2 = (await renderPdfFirstPageThumb(b64_2)) || makeCoverThumb('#1e3a8a', '#38bdf8', 'ARSIP SCAN • Q4 2026', 'LAPORAN REKAPITULASI', 'Dokumen Multi-Halaman Flipbook');
+        samples.push({
+          id: 'demo-laporan-rekap',
+          name: 'Laporan Rekapitulasi Arsip Q4 2026.pdf',
+          source: 'demo',
+          createdAt: new Date(Date.now() - 86400000).toISOString(),
+          pageCount: 4,
+          size: buf2.byteLength,
+          pdfBase64: b64_2,
+          thumbDataUrl: thumb2,
+          ocrText: 'LAPORAN REKAPITULASI Q4 2026 - Ringkasan dokumen terpindai dan akurasi OCR.',
+          bookmarks: []
+        });
+
+        return samples;
+      }
+
+      async function renderPdfFirstPageThumb(pdfBase64) {
+        if (!window.pdfjsLib) return '';
+        try {
+          const data = base64ToUint8Array(pdfBase64);
+          const pdf = await window.pdfjsLib.getDocument({ data }).promise;
+          const page = await pdf.getPage(1);
+          const viewport = page.getViewport({ scale: 0.45 });
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+          return canvas.toDataURL('image/jpeg', 0.78);
+        } catch (e) {
+          return '';
+        }
+      }
+
+      // ==================== TAB NAVIGATION ====================
+      function switchTab(tabName) {
+        state.activeTab = tabName;
+        document.querySelectorAll('.tab-panel').forEach((el) => el.classList.add('hidden'));
+        const activePanel = document.getElementById(`tab-${tabName}`);
+        if (activePanel) activePanel.classList.remove('hidden');
+
+        document.querySelectorAll('.nav-btn').forEach((btn) => {
+          const isActive = btn.dataset.tab === tabName;
+          if (btn.closest('#desktopNav')) {
+            btn.className = isActive
+              ? 'nav-btn whitespace-nowrap px-2.5 lg:px-3 py-1.5 rounded-lg text-xs lg:text-sm font-semibold flex items-center gap-1.5 transition bg-emerald-500 text-slate-950 shadow'
+              : 'nav-btn whitespace-nowrap px-2.5 lg:px-3 py-1.5 rounded-lg text-xs lg:text-sm font-medium flex items-center gap-1.5 transition text-slate-300 hover:bg-slate-800 hover:text-white';
+          } else {
+            btn.className = isActive
+              ? 'nav-btn flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-bold text-emerald-400 bg-emerald-500/10'
+              : 'nav-btn flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-medium text-slate-400';
+          }
+        });
+
+        if (tabName === 'flipbook' && !state.currentDocId && state.docs.length > 0) {
+          openDocInFlipbook(state.docs[0].id);
+        }
+        if (tabName === 'storage') renderStorageView();
+        if (tabName === 'ocr') populateOcrDocSelect();
+      }
+
+      // ==================== LIBRARY RENDERING ====================
+      function renderLibrary() {
+        const grid = document.getElementById('libraryGrid');
+        const badge = document.getElementById('navCountBadge');
+        if (badge) badge.textContent = String(state.docs.length);
+
+        const q = state.libSearch.trim().toLowerCase();
+        const filtered = state.docs.filter((d) => {
+          const matchFilter = state.libFilter === 'all' || d.source === state.libFilter;
+          const matchSearch = !q || d.name.toLowerCase().includes(q) || (d.ocrText && d.ocrText.toLowerCase().includes(q));
+          return matchFilter && matchSearch;
+        });
+
+        // Update Flipbook dropdown too
+        const flipSel = document.getElementById('flipDocSelect');
+        if (flipSel) {
+          flipSel.innerHTML = state.docs.length
+            ? state.docs.map((d) => `<option value="${d.id}" ${d.id === state.currentDocId ? 'selected' : ''}>${escapeHtml(d.name)}</option>`).join('')
+            : '<option value="">Belum ada dokumen PDF</option>';
+        }
+
+        if (filtered.length === 0) {
+          grid.innerHTML = `
+            <div class="col-span-full py-12 text-center rounded-2xl border border-dashed border-slate-800 bg-slate-900/40">
+              <p class="text-sm font-semibold text-slate-300">Tidak ada dokumen PDF ditemukan</p>
+              <p class="text-xs text-slate-500 mt-1">Unggah PDF dari perangkat atau pindai dokumen baru lewat menu Scan Kamera.</p>
+            </div>`;
+          return;
+        }
+
+        const sourceBadgeMap = {
+          scan: { label: 'Scan Kamera', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
+          device: { label: 'Perangkat', cls: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30' },
+          demo: { label: 'Contoh', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/30' }
+        };
+
+        grid.innerHTML = filtered.map((d) => {
+          const sb = sourceBadgeMap[d.source] || sourceBadgeMap.device;
+          return `
+            <article class="group rounded-2xl bg-slate-900 border border-slate-800 hover:border-emerald-500/50 overflow-hidden flex flex-col transition shadow-lg">
+              <div class="relative aspect-[3/4] max-h-56 bg-slate-950 overflow-hidden cursor-pointer flex items-center justify-center" data-action="open-flip" data-id="${d.id}">
+                ${d.thumbDataUrl
+                  ? `<img src="${d.thumbDataUrl}" alt="${escapeHtml(d.name)}" class="w-full h-full object-contain group-hover:scale-105 transition duration-300" />`
+                  : `<div class="text-slate-600 flex flex-col items-center gap-1"><i data-lucide="file-text" class="w-10 h-10"></i><span class="text-xs">PDF</span></div>`}
+                <span class="absolute top-2.5 left-2.5 text-[10px] font-bold px-2 py-0.5 rounded-full border backdrop-blur ${sb.cls}">${sb.label}</span>
+                <span class="absolute bottom-2.5 right-2.5 text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-950/85 text-slate-200 border border-slate-700">${d.pageCount} Hal</span>
+                <div class="absolute inset-0 bg-emerald-500/0 group-hover:bg-emerald-950/40 transition flex items-center justify-center opacity-0 group-hover:opacity-100">
+                  <span class="px-3.5 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs shadow-lg">Buka Flipbook 3D</span>
+                </div>
+              </div>
+              <div class="p-3.5 flex-1 flex flex-col justify-between gap-3">
+                <div>
+                  <h3 class="text-sm font-bold text-white line-clamp-2 leading-snug" title="${escapeHtml(d.name)}">${escapeHtml(d.name)}</h3>
+                  <p class="text-[11px] text-slate-400 mt-1">${formatBytes(d.size)} • ${formatDate(d.createdAt)}</p>
+                </div>
+                <div class="flex items-center gap-1.5 pt-2 border-t border-slate-800/80">
+                  <button data-action="open-flip" data-id="${d.id}" class="flex-1 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold transition">Flipbook</button>
+                  <button data-action="open-ocr" data-id="${d.id}" class="py-1.5 px-2.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-xs font-semibold transition" title="AI Gemini OCR">OCR</button>
+                  <button data-action="download-doc" data-id="${d.id}" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300" title="Unduh PDF"><i data-lucide="download" class="w-3.5 h-3.5"></i></button>
+                  <button data-action="delete-doc" data-id="${d.id}" class="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400" title="Hapus"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                </div>
+              </div>
+            </article>`;
+        }).join('');
+
+        refreshIcons();
+      }
+
+      function escapeHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+      }
+
+      function refreshIcons() {
+        if (window.lucide && window.lucide.createIcons) {
+          window.lucide.createIcons();
+        }
+      }
+
+      // ==================== IMPORT PDF FROM DEVICE ====================
+      async function handlePdfFilesImport(files) {
+        if (!files || !files.length) return;
+        for (const file of Array.from(files)) {
+          if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
+            showToast(`Lewati ${file.name}: bukan file PDF`, 'warning');
+            continue;
+          }
+          try {
+            const buf = await file.arrayBuffer();
+            const b64 = arrayBufferToBase64(buf);
+            let pageCount = 1;
+            let thumb = '';
+            if (window.pdfjsLib) {
+              const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+              pageCount = pdf.numPages;
+              const page = await pdf.getPage(1);
+              const vp = page.getViewport({ scale: 0.45 });
+              const c = document.createElement('canvas');
+              c.width = vp.width; c.height = vp.height;
+              await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+              thumb = c.toDataURL('image/jpeg', 0.78);
+            }
+            const newDoc = {
+              id: 'pdf-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+              name: file.name,
+              source: 'device',
+              createdAt: new Date().toISOString(),
+              pageCount,
+              size: file.size,
+              pdfBase64: b64,
+              thumbDataUrl: thumb,
+              ocrText: '',
+              bookmarks: []
+            };
+            state.docs.unshift(newDoc);
+            await dbPut(newDoc);
+            renderLibrary();
+            showToast(`"${file.name}" (${pageCount} hal) ditambahkan ke koleksi`, 'success');
+            if (files.length === 1) {
+              openDocInFlipbook(newDoc.id);
+              switchTab('flipbook');
+            }
+          } catch (err) {
+            showToast(`Gagal membaca ${file.name}: ${err.message}`, 'error');
+          }
+        }
+      }
+
+      // ==================== FLIPBOOK 3D ENGINE ====================
+      async function openDocInFlipbook(docId) {
+        const doc = state.docs.find((d) => d.id === docId);
+        if (!doc) return;
+        stopAutoFlip();
+        state.currentDocId = docId;
+        state.currentPage = 1;
+        state.zoom = 1.0;
+        document.getElementById('lblZoom').textContent = '100%';
+        document.getElementById('flipDocSelect').value = docId;
+
+        if (!window.pdfjsLib) {
+          showToast('Pustaka PDF.js sedang dimuat...', 'warning');
+          return;
+        }
+        try {
+          const data = base64ToUint8Array(doc.pdfBase64);
+          state.pdfDocInstance = await window.pdfjsLib.getDocument({ data }).promise;
+          state.totalPages = state.pdfDocInstance.numPages;
+          const slider = document.getElementById('flipPageSlider');
+          slider.min = 1;
+          slider.max = state.totalPages;
+          slider.value = 1;
+
+          await renderFlipbookSpread();
+          renderFlipbookThumbnails();
+          updateBookmarkButton();
+          document.getElementById('flipOcrOutput').value = doc.ocrText || '';
+        } catch (err) {
+          showToast('Gagal membuka PDF di Flipbook: ' + err.message, 'error');
+        }
+      }
+
+      async function renderPageToCanvas(pageNum, canvas, scaleOverride) {
+        const ctx = canvas.getContext('2d');
+        if (!state.pdfDocInstance || pageNum < 1 || pageNum > state.totalPages) {
+          canvas.width = 340;
+          canvas.height = 480;
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '13px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(pageNum > state.totalPages ? 'Akhir Dokumen' : '', canvas.width / 2, canvas.height / 2);
+          return;
+        }
+        const page = await state.pdfDocInstance.getPage(pageNum);
+        const containerW = document.getElementById('flipbookContainer').clientWidth || 720;
+        const baseW = state.spreadMode === 'double'
+          ? Math.min(420, Math.max(240, (containerW - 100) / 2))
+          : Math.min(560, Math.max(280, containerW - 60));
+        const unscaled = page.getViewport({ scale: 1 });
+        const targetScale = scaleOverride || ((baseW / unscaled.width) * state.zoom);
+        const viewport = page.getViewport({ scale: targetScale });
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+      }
+
+      async function renderFlipbookSpread() {
+        if (!state.pdfDocInstance) return;
+        const leftBox = document.getElementById('leftPageBox');
+        const rightBox = document.getElementById('rightPageBox');
+        const spine = document.getElementById('bookSpine');
+        const cLeft = document.getElementById('canvasLeft');
+        const cRight = document.getElementById('canvasRight');
+        const spread = document.getElementById('bookSpread');
+
+        spread.classList.remove('read-theme-sepia', 'read-theme-night');
+        if (state.readTheme === 'sepia') spread.classList.add('read-theme-sepia');
+        if (state.readTheme === 'night') spread.classList.add('read-theme-night');
+
+        if (state.spreadMode === 'double') {
+          leftBox.classList.remove('hidden', 'single-page');
+          leftBox.classList.add('left-page');
+          rightBox.classList.remove('hidden');
+          spine.classList.remove('hidden');
+
+          // Ensure odd left page in double spread
+          const leftNum = state.currentPage % 2 === 0 ? state.currentPage - 1 : state.currentPage;
+          const rightNum = leftNum + 1;
+          state.currentPage = leftNum;
+
+          await Promise.all([
+            renderPageToCanvas(leftNum, cLeft),
+            renderPageToCanvas(rightNum, cRight)
+          ]);
+
+          document.getElementById('leftPageNum').textContent = `${leftNum}`;
+          document.getElementById('rightPageNum').textContent = rightNum <= state.totalPages ? `${rightNum}` : '';
+          document.getElementById('flipPageIndicator').textContent =
+            rightNum <= state.totalPages
+              ? `Hal ${leftNum}-${rightNum} / ${state.totalPages}`
+              : `Hal ${leftNum} / ${state.totalPages}`;
+        } else {
+          leftBox.classList.remove('left-page', 'hidden');
+          leftBox.classList.add('single-page');
+          rightBox.classList.add('hidden');
+          spine.classList.add('hidden');
+
+          await renderPageToCanvas(state.currentPage, cLeft);
+          document.getElementById('leftPageNum').textContent = `${state.currentPage} / ${state.totalPages}`;
+          document.getElementById('flipPageIndicator').textContent = `Hal ${state.currentPage} / ${state.totalPages}`;
+        }
+
+        document.getElementById('flipPageSlider').value = state.currentPage;
+        highlightActiveThumb();
+        updateBookmarkButton();
+      }
+
+      async function animateFlip(direction) {
+        if (!state.pdfDocInstance || state.isFlipping) return;
+        const step = state.spreadMode === 'double' ? 2 : 1;
+        const target = direction === 'next' ? state.currentPage + step : state.currentPage - step;
+        if (target < 1 || target > state.totalPages) return;
+
+        state.isFlipping = true;
+        playPageFlipSound();
+
+        const leaf = document.getElementById('flipLeaf');
+        const fFront = document.getElementById('flipFrontCanvas');
+        const fBack = document.getElementById('flipBackCanvas');
+
+        // Snapshot current flipping face
+        const srcCanvas = state.spreadMode === 'double'
+          ? (direction === 'next' ? document.getElementById('canvasRight') : document.getElementById('canvasLeft'))
+          : document.getElementById('canvasLeft');
+        fFront.width = srcCanvas.width;
+        fFront.height = srcCanvas.height;
+        fFront.getContext('2d').drawImage(srcCanvas, 0, 0);
+
+        // Render back face preview
+        await renderPageToCanvas(target, fBack);
+
+        leaf.className = 'flip-leaf ' + (
+          state.spreadMode === 'double'
+            ? (direction === 'next' ? 'flip-next' : 'flip-prev')
+            : (direction === 'next' ? 'flip-single-next' : 'flip-single-prev')
+        );
+
+        state.currentPage = target;
+        await renderFlipbookSpread();
+
+        setTimeout(() => {
+          leaf.className = 'flip-leaf';
+          state.isFlipping = false;
+        }, 560);
+      }
+
+      async function renderFlipbookThumbnails() {
+        const strip = document.getElementById('flipThumbStrip');
+        strip.innerHTML = '';
+        if (!state.pdfDocInstance) return;
+        const maxThumbs = Math.min(state.totalPages, 24);
+        for (let p = 1; p <= maxThumbs; p++) {
+          const btn = document.createElement('button');
+          btn.dataset.page = p;
+          btn.className = 'flip-thumb shrink-0 rounded-lg border-2 border-slate-800 bg-slate-950 p-1 flex flex-col items-center gap-0.5 hover:border-emerald-400 transition';
+          const c = document.createElement('canvas');
+          c.className = 'w-10 h-14 object-contain rounded';
+          const lbl = document.createElement('span');
+          lbl.className = 'text-[10px] text-slate-400 font-semibold';
+          lbl.textContent = String(p);
+          btn.appendChild(c);
+          btn.appendChild(lbl);
+          btn.addEventListener('click', () => {
+            state.currentPage = p;
+            playPageFlipSound();
+            renderFlipbookSpread();
+          });
+          strip.appendChild(btn);
+
+          // Render small thumbnail asynchronously
+          state.pdfDocInstance.getPage(p).then((page) => {
+            const vp = page.getViewport({ scale: 0.22 });
+            c.width = vp.width;
+            c.height = vp.height;
+            page.render({ canvasContext: c.getContext('2d'), viewport: vp });
+          }).catch(() => {});
+        }
+        highlightActiveThumb();
+      }
+
+      function highlightActiveThumb() {
+        document.querySelectorAll('.flip-thumb').forEach((btn) => {
+          const p = Number(btn.dataset.page);
+          const active = p === state.currentPage || (state.spreadMode === 'double' && p === state.currentPage + 1);
+          btn.classList.toggle('border-emerald-500', active);
+          btn.classList.toggle('border-slate-800', !active);
+        });
+      }
+
+      function updateBookmarkButton() {
+        const doc = state.docs.find((d) => d.id === state.currentDocId);
+        const btn = document.getElementById('btnFlipBookmark');
+        const isMarked = doc && Array.isArray(doc.bookmarks) && doc.bookmarks.includes(state.currentPage);
+        btn.classList.toggle('text-amber-400', Boolean(isMarked));
+        btn.classList.toggle('border-amber-500/50', Boolean(isMarked));
+        btn.classList.toggle('text-slate-300', !isMarked);
+      }
+
+      function stopAutoFlip() {
+        if (state.autoFlipTimer) {
+          clearInterval(state.autoFlipTimer);
+          state.autoFlipTimer = null;
+          document.getElementById('btnAutoFlip').classList.remove('bg-emerald-500/20', 'text-emerald-300', 'border-emerald-500/40');
+        }
+      }
+
+      // ==================== CAMERA SCANNER ENGINE ====================
+      async function enumerateCameras() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const videoInputs = devices.filter((d) => d.kind === 'videoinput');
+          const sel = document.getElementById('camDeviceSelect');
+          if (videoInputs.length > 0) {
+            sel.innerHTML = videoInputs.map((d, idx) =>
+              `<option value="${d.deviceId}">${escapeHtml(d.label || `Kamera ${idx + 1}`)}</option>`
+            ).join('');
+          }
+        } catch (e) {}
+      }
+
+      async function startCamera(deviceId) {
+        stopCamera();
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('Browser tidak mendukung kamera live. Gunakan Kamera Bawaan atau Impor Foto.', 'warning');
+          return;
+        }
+        const resVal = document.getElementById('camResSelect').value;
+        const resMap = {
+          hd: { width: { ideal: 1280 }, height: { ideal: 720 } },
+          fhd: { width: { ideal: 1920 }, height: { ideal: 1080 } },
+          '4k': { width: { ideal: 3840 }, height: { ideal: 2160 } }
+        };
+        const videoConstraints = {
+          ...(resMap[resVal] || resMap.fhd),
+          ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: state.cameraFacing } })
+        };
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
+          state.cameraStream = stream;
+          const video = document.getElementById('cameraVideo');
+          video.srcObject = stream;
+          video.classList.remove('hidden');
+          document.getElementById('cameraStandby').classList.add('hidden');
+          if (state.gridOn) document.getElementById('camGridOverlay').classList.remove('hidden');
+          document.getElementById('camLiveBadge').className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse';
+          document.getElementById('lblToggleCamera').textContent = 'Matikan';
+          await enumerateCameras();
+          showToast('Kamera scanner aktif', 'success');
+        } catch (err) {
+          showToast('Izin kamera ditolak atau kamera tidak tersedia. Gunakan Kamera Bawaan / Impor Foto.', 'warning');
+        }
+      }
+
+      function stopCamera() {
+        if (state.cameraStream) {
+          state.cameraStream.getTracks().forEach((t) => t.stop());
+          state.cameraStream = null;
+        }
+        state.torchOn = false;
+        const video = document.getElementById('cameraVideo');
+        video.srcObject = null;
+        video.classList.add('hidden');
+        document.getElementById('cameraStandby').classList.remove('hidden');
+        document.getElementById('camGridOverlay').classList.add('hidden');
+        document.getElementById('camLiveBadge').className = 'w-2.5 h-2.5 rounded-full bg-slate-600';
+        document.getElementById('lblToggleCamera').textContent = 'Mulai';
+      }
+
+      async function toggleTorch() {
+        if (!state.cameraStream) { showToast('Aktifkan kamera live terlebih dahulu', 'warning'); return; }
+        const track = state.cameraStream.getVideoTracks()[0];
+        if (!track) return;
+        try {
+          const caps = track.getCapabilities ? track.getCapabilities() : {};
+          if (!caps.torch) { showToast('Perangkat ini tidak mendukung kontrol Flash/Torch via browser', 'info'); return; }
+          state.torchOn = !state.torchOn;
+          await track.applyConstraints({ advanced: [{ torch: state.torchOn }] });
+          document.getElementById('btnToggleTorch').classList.toggle('bg-amber-500/20', state.torchOn);
+          document.getElementById('btnToggleTorch').classList.toggle('text-amber-300', state.torchOn);
+          showToast(state.torchOn ? 'Flash menyala' : 'Flash mati', 'info');
+        } catch (e) {
+          showToast('Flash tidak didukung pada lensa ini', 'info');
+        }
+      }
+
+      function applyCameraZoom(val) {
+        document.getElementById('lblCamZoom').textContent = Number(val).toFixed(1) + 'x';
+        const video = document.getElementById('cameraVideo');
+        if (state.cameraStream) {
+          const track = state.cameraStream.getVideoTracks()[0];
+          const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+          if (caps.zoom) {
+            const z = Math.min(caps.zoom.max, Math.max(caps.zoom.min, Number(val)));
+            track.applyConstraints({ advanced: [{ zoom: z }] }).catch(() => {});
+            video.style.transform = '';
+            return;
+          }
+        }
+        video.style.transform = `scale(${val})`;
+      }
+
+      function captureCurrentCameraFrame() {
+        const video = document.getElementById('cameraVideo');
+        if (!state.cameraStream || !video.videoWidth) {
+          showToast('Kamera belum aktif. Klik "Aktifkan Kamera Live" atau "Simulasi Scan".', 'warning');
+          return;
+        }
+        const doCapture = () => {
+          const zoom = Number(document.getElementById('camZoomSlider').value) || 1;
+          const c = document.createElement('canvas');
+          const vw = video.videoWidth;
+          const vh = video.videoHeight;
+          const sw = vw / zoom;
+          const sh = vh / zoom;
+          const sx = (vw - sw) / 2;
+          const sy = (vh - sh) / 2;
+          c.width = vw;
+          c.height = vh;
+          c.getContext('2d').drawImage(video, sx, sy, sw, sh, 0, 0, vw, vh);
+          addScannedPage(c.toDataURL('image/jpeg', 0.92));
+          showToast('Halaman berhasil dijepret!', 'success');
+        };
+
+        if (state.timerSec > 0) {
+          const ov = document.getElementById('camCountdownOverlay');
+          const num = document.getElementById('camCountdownNum');
+          ov.classList.remove('hidden');
+          let left = state.timerSec;
+          num.textContent = left;
+          const iv = setInterval(() => {
+            left--;
+            if (left <= 0) {
+              clearInterval(iv);
+              ov.classList.add('hidden');
+              doCapture();
+            } else {
+              num.textContent = left;
+            }
+          }, 1000);
+        } else {
+          doCapture();
+        }
+      }
+
+      function createSimulatedScanImage() {
+        const c = document.createElement('canvas');
+        c.width = 900;
+        c.height = 1270;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, c.width, 120);
+        ctx.fillStyle = '#34d399';
+        ctx.font = 'bold 34px Inter, sans-serif';
+        ctx.fillText('FAKTUR PENJUALAN — HIDAYAT DIGITAL', 50, 72);
+        ctx.fillStyle = '#1e293b';
+        ctx.font = 'bold 22px Inter, sans-serif';
+        ctx.fillText('No. Dokumen : INV-2026-1202-00' + (state.scannedPages.length + 1), 50, 180);
+        ctx.font = '20px Inter, sans-serif';
+        ctx.fillText('Tanggal     : 02 Desember 2026', 50, 218);
+        ctx.fillText('Pelanggan   : PT Maju Bersama Nusantara', 50, 256);
+
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(50, 310, 800, 380);
+        ctx.fillStyle = '#f1f5f9';
+        ctx.fillRect(50, 310, 800, 56);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 20px Inter, sans-serif';
+        ctx.fillText('No   Deskripsi Item                       Qty    Harga         Subtotal', 70, 346);
+
+        const rows = [
+          ['1', 'Kertas HVS A4 80gr (Dus)', '5', 'Rp 260.000', 'Rp 1.300.000'],
+          ['2', 'Tinta Printer Original Set', '3', 'Rp 340.000', 'Rp 1.020.000'],
+          ['3', 'Map Arsip & Binder Premium', '15', 'Rp 25.000', 'Rp 375.000'],
+          ['4', 'Jasa Digitalisasi & OCR AI', '1', 'Rp 450.000', 'Rp 450.000']
+        ];
+        ctx.font = '19px Inter, sans-serif';
+        rows.forEach((r, i) => {
+          const y = 415 + i * 65;
+          ctx.fillText(`${r[0]}     ${r[1]}`, 70, y);
+          ctx.fillText(`${r[2]}`, 495, y);
+          ctx.fillText(`${r[3]}`, 565, y);
+          ctx.fillText(`${r[4]}`, 710, y);
+          ctx.beginPath();
+          ctx.moveTo(50, y + 20);
+          ctx.lineTo(850, y + 20);
+          ctx.stroke();
+        });
+
+        ctx.fillStyle = '#059669';
+        ctx.font = 'bold 26px Inter, sans-serif';
+        ctx.fillText('TOTAL TAGIHAN : Rp 3.145.000', 440, 760);
+        ctx.fillStyle = '#475569';
+        ctx.font = '18px Inter, sans-serif';
+        ctx.fillText('Catatan: Dokumen ini adalah hasil simulasi scan untuk uji konversi', 50, 860);
+        ctx.fillText('ke PDF, TXT, DOCX, XLSX, dan mesin AI Gemini OCR.', 50, 892);
+        return c.toDataURL('image/jpeg', 0.92);
+      }
+
+      function addScannedPage(rawDataUrl) {
+        const page = {
+          id: 'sp-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+          rawDataUrl,
+          processedDataUrl: rawDataUrl,
+          filter: 'original',
+          rotation: 0
+        };
+        state.scannedPages.push(page);
+        state.selectedScanIdx = state.scannedPages.length - 1;
+        renderScanQueue();
+      }
+
+      function processScanPage(idx) {
+        return new Promise((resolve) => {
+          const page = state.scannedPages[idx];
+          if (!page) { resolve(); return; }
+          const img = new Image();
+          img.onload = () => {
+            const rad = (page.rotation * Math.PI) / 180;
+            const swapped = page.rotation % 180 !== 0;
+            const w = swapped ? img.height : img.width;
+            const h = swapped ? img.width : img.height;
+            const c = document.createElement('canvas');
+            c.width = w;
+            c.height = h;
+            const ctx = c.getContext('2d');
+            ctx.translate(w / 2, h / 2);
+            ctx.rotate(rad);
+            if (page.filter === 'magic') ctx.filter = 'contrast(1.38) brightness(1.08) saturate(1.15)';
+            else if (page.filter === 'gray') ctx.filter = 'grayscale(1) contrast(1.18)';
+            else if (page.filter === 'bw') ctx.filter = 'grayscale(1) contrast(2.3) brightness(1.15)';
+            ctx.drawImage(img, -img.width / 2, -img.height / 2);
+            page.processedDataUrl = c.toDataURL('image/jpeg', 0.9);
+            renderScanQueue();
+            resolve();
+          };
+          img.src = page.rawDataUrl;
+        });
+      }
+
+      function renderScanQueue() {
+        const list = document.getElementById('scanPagesList');
+        document.getElementById('scanQueueCount').textContent = String(state.scannedPages.length);
+        document.getElementById('selectedScanLabel').textContent =
+          state.selectedScanIdx >= 0 && state.scannedPages[state.selectedScanIdx]
+            ? `Halaman #${state.selectedScanIdx + 1} (${state.scannedPages[state.selectedScanIdx].filter})`
+            : 'Belum ada halaman dipilih';
+
+        if (state.scannedPages.length === 0) {
+          list.innerHTML = `
+            <div class="col-span-2 flex flex-col items-center justify-center text-center py-10 text-slate-500 border border-dashed border-slate-800 rounded-xl">
+              <i data-lucide="scan" class="w-8 h-8 mb-2 opacity-50"></i>
+              <p class="text-xs">Belum ada halaman dipindai.<br />Jepret dari kamera, impor foto, atau klik <strong>Simulasi Scan</strong>.</p>
+            </div>`;
+          refreshIcons();
+          return;
+        }
+
+        list.innerHTML = state.scannedPages.map((p, idx) => `
+          <div data-scan-idx="${idx}" class="scan-card relative rounded-xl overflow-hidden border-2 cursor-pointer bg-slate-950 transition ${idx === state.selectedScanIdx ? 'border-emerald-500' : 'border-slate-800 hover:border-slate-600'}">
+            <img src="${p.processedDataUrl}" alt="Scan ${idx + 1}" class="w-full h-36 object-contain bg-slate-900" />
+            <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/85 text-[10px] font-bold text-white">#${idx + 1}</span>
+            <button data-remove-scan="${idx}" class="absolute top-1.5 right-1.5 p-1 rounded bg-rose-500/85 hover:bg-rose-500 text-white" title="Hapus halaman">
+              <i data-lucide="x" class="w-3 h-3"></i>
+            </button>
+          </div>`).join('');
+        refreshIcons();
+      }
+
+      // ==================== MULTI-FORMAT CONVERTERS (PDF, TXT, DOCX, XLSX) ====================
+      function buildPdfFromScannedPages() {
+        if (!window.jspdf || state.scannedPages.length === 0) return null;
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+        state.scannedPages.forEach((p, idx) => {
+          if (idx > 0) pdf.addPage();
+          pdf.addImage(p.processedDataUrl, 'JPEG', 8, 8, 194, 281, undefined, 'FAST');
+        });
+        return pdf;
+      }
+
+      async function saveScannedToLibrary() {
+        if (state.scannedPages.length === 0) {
+          showToast('Pindai minimal 1 halaman terlebih dahulu', 'warning');
+          return;
+        }
+        const pdf = buildPdfFromScannedPages();
+        if (!pdf) return;
+        const rawName = (document.getElementById('scanDocTitle').value || 'Scan_Dokumen').trim();
+        const fileName = rawName.toLowerCase().endsWith('.pdf') ? rawName : rawName + '.pdf';
+        const buf = pdf.output('arraybuffer');
+        const b64 = arrayBufferToBase64(buf);
+        const newDoc = {
+          id: 'scan-' + Date.now(),
+          name: fileName,
+          source: 'scan',
+          createdAt: new Date().toISOString(),
+          pageCount: state.scannedPages.length,
+          size: buf.byteLength,
+          pdfBase64: b64,
+          thumbDataUrl: state.scannedPages[0].processedDataUrl,
+          ocrText: '',
+          bookmarks: []
+        };
+        state.docs.unshift(newDoc);
+        await dbPut(newDoc);
+        renderLibrary();
+        showToast(`"${fileName}" tersimpan ke Koleksi Flipbook!`, 'success');
+        openDocInFlipbook(newDoc.id);
+        switchTab('flipbook');
+      }
+
+      async function exportRealDocx(title, textContent) {
+        if (!window.JSZip) {
+          showToast('Pustaka JSZip belum siap', 'error');
+          return;
+        }
+        const zip = new window.JSZip();
+        const escapeXml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const paragraphs = String(textContent || 'Dokumen hasil scan Hidayat Reader.')
+          .split(/\r?\n/)
+          .map((line) => `<w:p><w:r><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`)
+          .join('');
+
+        zip.file('[Content_Types].xml',
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+          <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+            <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+            <Default Extension="xml" ContentType="application/xml"/>
+            <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+          </Types>`);
+        zip.folder('_rels').file('.rels',
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+          <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+            <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+          </Relationships>`);
+        zip.folder('word').file('document.xml',
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+          <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+            <w:body>
+              <w:p><w:r><w:rPr><w:b/><w:sz w:val="32"/></w:rPr><w:t>${escapeXml(title)}</w:t></w:r></w:p>
+              ${paragraphs}
+            </w:body>
+          </w:document>`);
+
+        const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+        await saveBlobToDevice(blob, `${title.replace(/\.[^.]+$/, '')}.docx`);
+      }
+
+      async function exportRealXlsx(title, textContent) {
+        if (!window.XLSX) {
+          showToast('Pustaka Excel (SheetJS) belum siap', 'error');
+          return;
+        }
+        const lines = String(textContent || '').split(/\r?\n/).filter((l) => l.trim().length > 0);
+        const rows = lines.map((line, idx) => {
+          // Split by pipe, tab, semicolon, or multiple spaces for tabular OCR output
+          if (line.includes('|')) return line.split('|').map((c) => c.trim()).filter((c, i, arr) => !(i === 0 && !c) && !(i === arr.length - 1 && !c));
+          if (line.includes('\t')) return line.split('\t').map((c) => c.trim());
+          if (line.includes(',')) return line.split(',').map((c) => c.trim());
+          const multi = line.split(/\s{2,}/).map((c) => c.trim());
+          return multi.length > 1 ? multi : [idx + 1, line.trim()];
+        });
+        const wsData = rows.length ? rows : [['No', 'Konten'], [1, 'Tidak ada teks terdeteksi']];
+        const wb = window.XLSX.utils.book_new();
+        const ws = window.XLSX.utils.aoa_to_sheet(wsData);
+        window.XLSX.utils.book_append_sheet(wb, ws, 'Hasil_Scan_OCR');
+        const out = window.XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+        const blob = new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        await saveBlobToDevice(blob, `${title.replace(/\.[^.]+$/, '')}.xlsx`);
+      }
+
+      async function exportTextAsPdf(title, textContent) {
+        if (!window.jspdf) return;
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+        pdf.setFontSize(14);
+        pdf.text(title, 16, 18);
+        pdf.setFontSize(10.5);
+        const lines = pdf.splitTextToSize(textContent || ' ', 178);
+        let y = 30;
+        lines.forEach((ln) => {
+          if (y > 280) { pdf.addPage(); y = 18; }
+          pdf.text(ln, 16, y);
+          y += 6;
+        });
+        const blob = pdf.output('blob');
+        await saveBlobToDevice(blob, `${title.replace(/\.[^.]+$/, '')}_OCR.pdf`);
+      }
+
+      async function getQuickOcrForScannedPages() {
+        showToast('Mengekstrak teks dari halaman scan...', 'info');
+        const texts = [];
+        for (let i = 0; i < state.scannedPages.length; i++) {
+          const t = await runSingleImageOcr(state.scannedPages[i].processedDataUrl, 'accurate');
+          texts.push(`--- Halaman ${i + 1} ---\n${t}`);
+        }
+        return texts.join('\n\n');
+      }
+
+      // ==================== AI GEMINI OCR + TESSERACT ENGINE ====================
+      function updateGeminiUiStatus() {
+        const hasKey = Boolean(state.geminiApiKey && state.geminiApiKey.trim().length > 10);
+        const dot = document.getElementById('geminiStatusDot');
+        const badge = document.getElementById('ocrEngineBadge');
+        const modelLbl = document.getElementById('ocrModelLabel');
+        if (dot) dot.className = `w-2 h-2 rounded-full ${hasKey ? 'bg-emerald-400' : 'bg-amber-400'}`;
+        if (badge) {
+          badge.textContent = hasKey ? 'AI Gemini Aktif' : 'Mode Lokal (Tesseract)';
+          badge.className = hasKey
+            ? 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+            : 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30';
+        }
+        if (modelLbl) modelLbl.textContent = state.geminiModel;
+      }
+
+      async function callGeminiVisionOcr(imageDataUrl, mode) {
+        const base64Data = imageDataUrl.split(',')[1];
+        const mimeMatch = imageDataUrl.match(/^data:([^;]+);/);
+        const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+
+        const promptMap = {
+          accurate: 'Ekstrak seluruh teks pada gambar dokumen ini secara sangat akurat, rapi, pertahankan struktur paragraf, judul, angka, dan tanda baca tanpa menambah komentar tambahan.',
+          table: 'Ekstrak semua data tabel atau daftar pada gambar dokumen ini dalam format tabel dipisahkan tanda pipa (|) per kolom agar siap dikonversi ke Excel (.xlsx). Hanya keluarkan isi tabelnya.',
+          summary: 'Pertama ekstrak teks penting dari dokumen ini, lalu buat ringkasan poin-poin utama dalam Bahasa Indonesia yang jelas dan terstruktur.',
+          translate_id: 'Ekstrak seluruh teks pada dokumen ini dan terjemahkan secara akurat ke dalam Bahasa Indonesia yang alami.'
+        };
+
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(state.geminiModel)}:generateContent?key=${encodeURIComponent(state.geminiApiKey.trim())}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: promptMap[mode] || promptMap.accurate },
+                { inline_data: { mime_type: mimeType, data: base64Data } }
+              ]
+            }]
+          })
+        });
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          throw new Error(errJson.error?.message || `HTTP ${res.status}`);
+        }
+        const json = await res.json();
+        const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('\n').trim();
+        return text || '(Tidak ada teks terdeteksi)';
+      }
+
+      async function callTesseractOcr(imageDataUrl, onProgress) {
+        if (!window.Tesseract) throw new Error('Pustaka Tesseract belum termuat');
+        const result = await window.Tesseract.recognize(imageDataUrl, 'ind+eng', {
+          logger: (m) => {
+            if (m.status === 'recognizing text' && onProgress) onProgress(Math.round((m.progress || 0) * 100));
+          }
+        });
+        return (result.data && result.data.text ? result.data.text.trim() : '') || '(Tidak ada teks terdeteksi)';
+      }
+
+      async function runSingleImageOcr(imageDataUrl, mode, onProgress) {
+        const selectedEngine = document.getElementById('ocrEngineSelect')?.value || 'gemini';
+        const useGemini = selectedEngine === 'gemini' && state.geminiApiKey && state.geminiApiKey.trim().length > 10;
+        if (useGemini) {
+          try {
+            return await callGeminiVisionOcr(imageDataUrl, mode);
+          } catch (err) {
+            showToast(`Gemini API gagal (${err.message}), beralih ke OCR lokal...`, 'warning');
+          }
+        }
+        return await callTesseractOcr(imageDataUrl, onProgress);
+      }
+
+      function populateOcrDocSelect() {
+        const sel = document.getElementById('ocrLibrarySelect');
+        if (!sel) return;
+        sel.innerHTML = '<option value="">Atau pilih dari Koleksi PDF tersimpan...</option>' +
+          state.docs.map((d) => `<option value="${d.id}">${escapeHtml(d.name)} (${d.pageCount} hal)</option>`).join('');
+      }
+
+      function setOcrPreview(imageDataUrl, title, meta) {
+        const canvas = document.getElementById('ocrPreviewCanvas');
+        const ctx = canvas.getContext('2d');
+        const img = new Image();
+        img.onload = () => {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        };
+        img.src = imageDataUrl;
+        document.getElementById('ocrSourceName').textContent = title;
+        document.getElementById('ocrSourceMeta').textContent = meta;
+      }
+
+      async function preparePdfPagesForOcr(pdfBytes, title, pageRangeStr, linkedDocId = null) {
+        if (!window.pdfjsLib) { showToast('PDF.js belum siap', 'error'); return; }
+        const pdf = await window.pdfjsLib.getDocument({ data: pdfBytes }).promise;
+        const total = pdf.numPages;
+        let pages = [];
+        const raw = (pageRangeStr || '1').trim().toLowerCase();
+        if (raw === 'all' || raw === 'semua') {
+          for (let i = 1; i <= total; i++) pages.push(i);
+        } else if (raw.includes('-')) {
+          const [a, b] = raw.split('-').map((n) => parseInt(n, 10));
+          const start = Math.max(1, a || 1);
+          const end = Math.min(total, b || start);
+          for (let i = start; i <= end; i++) pages.push(i);
+        } else {
+          const single = Math.min(total, Math.max(1, parseInt(raw, 10) || 1));
+          pages = [single];
+        }
+
+        const imgs = [];
+        for (const p of pages) {
+          const page = await pdf.getPage(p);
+          const vp = page.getViewport({ scale: 2.0 });
+          const c = document.createElement('canvas');
+          c.width = vp.width;
+          c.height = vp.height;
+          await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+          imgs.push(c.toDataURL('image/jpeg', 0.9));
+        }
+        state.ocrSourceImages = imgs;
+        state.ocrSourceTitle = title;
+        state.ocrLinkedDocId = linkedDocId;
+        if (imgs[0]) setOcrPreview(imgs[0], title, `${imgs.length} halaman siap di-OCR (dari total ${total} hal)`);
+      }
+
+      function updateOcrWordCount() {
+        const val = document.getElementById('ocrResultTextarea').value.trim();
+        const words = val ? val.split(/\s+/).length : 0;
+        document.getElementById('ocrWordCount').textContent = `${words} kata`;
+      }
+
+      // ==================== STORAGE VIEW ====================
+      async function renderStorageView() {
+        const totalBytes = state.docs.reduce((acc, d) => acc + (d.size || 0), 0);
+        document.getElementById('storageUsedLabel').textContent = formatBytes(totalBytes);
+        document.getElementById('storageDocCountLabel').textContent = `${state.docs.length} dokumen tersimpan permanen di perangkat`;
+
+        if (navigator.storage && navigator.storage.estimate) {
+          try {
+            const est = await navigator.storage.estimate();
+            const pct = est.quota ? Math.min(100, Math.max(3, ((est.usage || totalBytes) / est.quota) * 100)) : 8;
+            document.getElementById('storageQuotaBar').style.width = pct.toFixed(1) + '%';
+          } catch (e) {}
+        }
+
+        const tbody = document.getElementById('storageTableBody');
+        if (state.docs.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Belum ada file tersimpan.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = state.docs.map((d) => `
+          <tr class="hover:bg-slate-800/40 transition">
+            <td class="px-4 py-3 font-semibold text-white max-w-[220px] truncate">${escapeHtml(d.name)}</td>
+            <td class="px-4 py-3 capitalize text-slate-300">${escapeHtml(d.source)}</td>
+            <td class="px-4 py-3">${d.pageCount} hal</td>
+            <td class="px-4 py-3 font-mono">${formatBytes(d.size)}</td>
+            <td class="px-4 py-3 text-slate-400">${formatDate(d.createdAt)}</td>
+            <td class="px-4 py-3 text-right space-x-1.5">
+              <button data-st-action="flip" data-id="${d.id}" class="px-2 py-1 rounded bg-emerald-500/15 text-emerald-300 font-semibold hover:bg-emerald-500/25">Buka</button>
+              <button data-st-action="dl" data-id="${d.id}" class="px-2 py-1 rounded bg-slate-800 text-slate-200 hover:bg-slate-700">Unduh</button>
+              <button data-st-action="del" data-id="${d.id}" class="px-2 py-1 rounded bg-rose-500/15 text-rose-300 hover:bg-rose-500/25">Hapus</button>
+            </td>
+          </tr>`).join('');
+      }
+
+      function askConfirm(message, onOk) {
+        state.confirmCallback = onOk;
+        document.getElementById('confirmModalMsg').textContent = message;
+        document.getElementById('confirmModal').classList.remove('hidden');
+      }
+
+      // ==================== EVENT LISTENERS ====================
+      function bindEvents() {
+        // Nav buttons
+        document.querySelectorAll('.nav-btn').forEach((btn) => {
+          btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+        });
+
+        // Quick PDF upload & Library Dropzone
+        document.getElementById('quickPdfUpload').addEventListener('change', (e) => {
+          handlePdfFilesImport(e.target.files);
+          e.target.value = '';
+        });
+
+        const dropZone = document.getElementById('pdfDropZone');
+        dropZone.addEventListener('click', () => document.getElementById('quickPdfUpload').click());
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('border-emerald-400', 'bg-emerald-500/10'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('border-emerald-400', 'bg-emerald-500/10'));
+        dropZone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          dropZone.classList.remove('border-emerald-400', 'bg-emerald-500/10');
+          handlePdfFilesImport(e.dataTransfer.files);
+        });
+
+        document.getElementById('btnLibGoScan').addEventListener('click', () => switchTab('scanner'));
+        document.getElementById('btnLibGoOcr').addEventListener('click', () => switchTab('ocr'));
+
+        // Library Search & Filter
+        document.getElementById('libSearchInput').addEventListener('input', (e) => {
+          state.libSearch = e.target.value;
+          renderLibrary();
+        });
+        document.querySelectorAll('.lib-filter-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.libFilter = btn.dataset.filter;
+            document.querySelectorAll('.lib-filter-btn').forEach((b) => {
+              const active = b === btn;
+              b.className = active
+                ? 'lib-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                : 'lib-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200';
+            });
+            renderLibrary();
+          });
+        });
+
+        // Library card actions delegation
+        document.getElementById('libraryGrid').addEventListener('click', async (e) => {
+          const target = e.target.closest('[data-action]');
+          if (!target) return;
+          const id = target.dataset.id;
+          const action = target.dataset.action;
+          const doc = state.docs.find((d) => d.id === id);
+          if (!doc) return;
+
+          if (action === 'open-flip') {
+            await openDocInFlipbook(id);
+            switchTab('flipbook');
+          } else if (action === 'open-ocr') {
+            switchTab('ocr');
+            document.getElementById('ocrLibrarySelect').value = id;
+            await preparePdfPagesForOcr(base64ToUint8Array(doc.pdfBase64), doc.name, '1', id);
+            showToast(`"${doc.name}" siap di-OCR`, 'info');
+          } else if (action === 'download-doc') {
+            const blob = new Blob([base64ToUint8Array(doc.pdfBase64)], { type: 'application/pdf' });
+            saveBlobToDevice(blob, doc.name);
+          } else if (action === 'delete-doc') {
+            askConfirm(`Hapus "${doc.name}" dari koleksi?`, async () => {
+              state.docs = state.docs.filter((d) => d.id !== id);
+              await dbDelete(id);
+              if (state.currentDocId === id) state.currentDocId = null;
+              renderLibrary();
+              renderStorageView();
+              showToast('Dokumen dihapus', 'info');
+            });
+          }
+        });
+
+        // Flipbook controls
+        document.getElementById('flipDocSelect').addEventListener('change', (e) => {
+          if (e.target.value) openDocInFlipbook(e.target.value);
+        });
+        document.getElementById('btnPrevPage').addEventListener('click', () => animateFlip('prev'));
+        document.getElementById('btnNextPage').addEventListener('click', () => animateFlip('next'));
+        document.getElementById('hotspotPrev').addEventListener('click', () => animateFlip('prev'));
+        document.getElementById('hotspotNext').addEventListener('click', () => animateFlip('next'));
+        document.getElementById('btnFirstPage').addEventListener('click', () => {
+          if (!state.pdfDocInstance) return;
+          state.currentPage = 1;
+          playPageFlipSound();
+          renderFlipbookSpread();
+        });
+        document.getElementById('btnLastPage').addEventListener('click', () => {
+          if (!state.pdfDocInstance) return;
+          state.currentPage = state.totalPages;
+          playPageFlipSound();
+          renderFlipbookSpread();
+        });
+        document.getElementById('flipPageSlider').addEventListener('input', (e) => {
+          state.currentPage = Number(e.target.value) || 1;
+          renderFlipbookSpread();
+        });
+
+        document.getElementById('btnFlipMode').addEventListener('click', () => {
+          state.spreadMode = state.spreadMode === 'double' ? 'single' : 'double';
+          document.getElementById('lblFlipMode').textContent = state.spreadMode === 'double' ? '2 Halaman' : '1 Halaman';
+          renderFlipbookSpread();
+        });
+
+        document.getElementById('btnFlipTheme').addEventListener('click', () => {
+          const order = ['original', 'sepia', 'night'];
+          const labels = { original: 'Asli', sepia: 'Sepia', night: 'Malam' };
+          state.readTheme = order[(order.indexOf(state.readTheme) + 1) % order.length];
+          document.getElementById('lblFlipTheme').textContent = labels[state.readTheme];
+          renderFlipbookSpread();
+        });
+
+        document.getElementById('btnZoomIn').addEventListener('click', () => {
+          state.zoom = Math.min(2.0, +(state.zoom + 0.15).toFixed(2));
+          document.getElementById('lblZoom').textContent = Math.round(state.zoom * 100) + '%';
+          renderFlipbookSpread();
+        });
+        document.getElementById('btnZoomOut').addEventListener('click', () => {
+          state.zoom = Math.max(0.6, +(state.zoom - 0.15).toFixed(2));
+          document.getElementById('lblZoom').textContent = Math.round(state.zoom * 100) + '%';
+          renderFlipbookSpread();
+        });
+
+        document.getElementById('btnFlipSound').addEventListener('click', () => {
+          state.soundEnabled = !state.soundEnabled;
+          const btn = document.getElementById('btnFlipSound');
+          btn.classList.toggle('text-emerald-400', state.soundEnabled);
+          btn.classList.toggle('text-slate-500', !state.soundEnabled);
+          showToast(state.soundEnabled ? 'Suara balik kertas aktif' : 'Suara dibisukan', 'info');
+        });
+
+        document.getElementById('btnAutoFlip').addEventListener('click', () => {
+          if (state.autoFlipTimer) {
+            stopAutoFlip();
+            showToast('Auto-Flip dihentikan', 'info');
+          } else {
+            const btn = document.getElementById('btnAutoFlip');
+            btn.classList.add('bg-emerald-500/20', 'text-emerald-300', 'border-emerald-500/40');
+            showToast('Auto-Flip aktif (setiap 3.5 detik)', 'success');
+            state.autoFlipTimer = setInterval(() => {
+              const step = state.spreadMode === 'double' ? 2 : 1;
+              if (state.currentPage + step <= state.totalPages) animateFlip('next');
+              else stopAutoFlip();
+            }, 3500);
+          }
+        });
+
+        document.getElementById('btnFlipBookmark').addEventListener('click', async () => {
+          const doc = state.docs.find((d) => d.id === state.currentDocId);
+          if (!doc) return;
+          if (!Array.isArray(doc.bookmarks)) doc.bookmarks = [];
+          const idx = doc.bookmarks.indexOf(state.currentPage);
+          if (idx >= 0) {
+            doc.bookmarks.splice(idx, 1);
+            showToast(`Penanda halaman ${state.currentPage} dihapus`, 'info');
+          } else {
+            doc.bookmarks.push(state.currentPage);
+            showToast(`Halaman ${state.currentPage} ditandai`, 'success');
+          }
+          await dbPut(doc);
+          updateBookmarkButton();
+        });
+
+        document.getElementById('btnFlipFullscreen').addEventListener('click', () => {
+          const el = document.getElementById('flipbookContainer');
+          if (!document.fullscreenElement && el.requestFullscreen) {
+            el.requestFullscreen().catch(() => {});
+          } else if (document.exitFullscreen) {
+            document.exitFullscreen().catch(() => {});
+          }
+        });
+
+        // Flipbook Side OCR Drawer
+        document.getElementById('btnFlipOcrPanel').addEventListener('click', () => {
+          const d = document.getElementById('flipOcrDrawer');
+          d.classList.toggle('hidden');
+          d.classList.toggle('flex');
+        });
+        document.getElementById('btnCloseFlipOcr').addEventListener('click', () => {
+          const d = document.getElementById('flipOcrDrawer');
+          d.classList.add('hidden');
+          d.classList.remove('flex');
+        });
+        document.getElementById('btnRunFlipPageOcr').addEventListener('click', async () => {
+          if (!state.pdfDocInstance) { showToast('Buka dokumen PDF terlebih dahulu', 'warning'); return; }
+          const out = document.getElementById('flipOcrOutput');
+          out.value = 'Sedang mengekstrak teks halaman...';
+          try {
+            const page = await state.pdfDocInstance.getPage(state.currentPage);
+            const vp = page.getViewport({ scale: 2.0 });
+            const c = document.createElement('canvas');
+            c.width = vp.width; c.height = vp.height;
+            await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+            const text = await runSingleImageOcr(c.toDataURL('image/jpeg', 0.9), 'accurate');
+            out.value = text;
+            const doc = state.docs.find((d) => d.id === state.currentDocId);
+            if (doc) { doc.ocrText = text; await dbPut(doc); }
+            showToast('OCR halaman selesai!', 'success');
+          } catch (err) {
+            out.value = 'Gagal menjalankan OCR: ' + err.message;
+          }
+        });
+        document.getElementById('btnCopyFlipOcr').addEventListener('click', () => {
+          copyTextToClipboard(document.getElementById('flipOcrOutput').value);
+        });
+        document.getElementById('btnSendFlipOcrToTab').addEventListener('click', () => {
+          document.getElementById('ocrResultTextarea').value = document.getElementById('flipOcrOutput').value;
+          updateOcrWordCount();
+          switchTab('ocr');
+        });
+
+        // Keyboard shortcuts for Flipbook
+        window.addEventListener('keydown', (e) => {
+          if (state.activeTab !== 'flipbook') return;
+          if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+          if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); animateFlip('next'); }
+          if (e.key === 'ArrowLeft') { e.preventDefault(); animateFlip('prev'); }
+        });
+
+        // ==================== CAMERA SCANNER EVENTS ====================
+        document.getElementById('btnStartCamera').addEventListener('click', () => startCamera());
+        document.getElementById('btnToggleCamera').addEventListener('click', () => {
+          if (state.cameraStream) stopCamera();
+          else startCamera(document.getElementById('camDeviceSelect').value || undefined);
+        });
+        document.getElementById('camDeviceSelect').addEventListener('change', (e) => {
+          if (state.cameraStream && e.target.value) startCamera(e.target.value);
+        });
+        document.getElementById('camResSelect').addEventListener('change', () => {
+          if (state.cameraStream) startCamera(document.getElementById('camDeviceSelect').value || undefined);
+        });
+        document.getElementById('btnSwitchFacing').addEventListener('click', () => {
+          state.cameraFacing = state.cameraFacing === 'environment' ? 'user' : 'environment';
+          if (state.cameraStream) startCamera();
+          else showToast(`Kamera diatur ke: ${state.cameraFacing === 'environment' ? 'Belakang' : 'Depan'}`, 'info');
+        });
+        document.getElementById('btnToggleTorch').addEventListener('click', toggleTorch);
+        document.getElementById('btnToggleGrid').addEventListener('click', () => {
+          state.gridOn = !state.gridOn;
+          const ov = document.getElementById('camGridOverlay');
+          if (state.cameraStream) ov.classList.toggle('hidden', !state.gridOn);
+          document.getElementById('btnToggleGrid').classList.toggle('bg-emerald-500/15', state.gridOn);
+          document.getElementById('btnToggleGrid').classList.toggle('text-emerald-300', state.gridOn);
+        });
+        document.getElementById('btnToggleTimer').addEventListener('click', () => {
+          const seq = [0, 3, 5];
+          state.timerSec = seq[(seq.indexOf(state.timerSec) + 1) % seq.length];
+          document.getElementById('lblTimer').textContent = state.timerSec + 'd';
+        });
+        document.getElementById('camZoomSlider').addEventListener('input', (e) => applyCameraZoom(e.target.value));
+        document.getElementById('btnCaptureFrame').addEventListener('click', captureCurrentCameraFrame);
+
+        // Native Camera & Gallery Import
+        function handleImageFilesToScanner(fileList) {
+          if (!fileList || !fileList.length) return;
+          Array.from(fileList).forEach((file) => {
+            const reader = new FileReader();
+            reader.onload = (ev) => addScannedPage(ev.target.result);
+            reader.readAsDataURL(file);
+          });
+          showToast(`${fileList.length} gambar ditambahkan ke antrean scan`, 'success');
+        }
+        document.getElementById('nativeCameraInput').addEventListener('change', (e) => {
+          handleImageFilesToScanner(e.target.files);
+          e.target.value = '';
+        });
+        document.getElementById('scanImageImport').addEventListener('change', (e) => {
+          handleImageFilesToScanner(e.target.files);
+          e.target.value = '';
+        });
+        document.getElementById('btnDemoScan').addEventListener('click', () => {
+          addScannedPage(createSimulatedScanImage());
+          showToast('Dokumen simulasi ditambahkan! Coba filter atau konversi format.', 'success');
+        });
+
+        // Filter & Rotation buttons
+        document.querySelectorAll('.scan-filter-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (state.selectedScanIdx < 0 || !state.scannedPages[state.selectedScanIdx]) {
+              showToast('Pilih halaman scan terlebih dahulu', 'warning');
+              return;
+            }
+            state.scannedPages[state.selectedScanIdx].filter = btn.dataset.scanfilter;
+            document.querySelectorAll('.scan-filter-btn').forEach((b) => {
+              const active = b === btn;
+              b.className = active
+                ? 'scan-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                : 'scan-filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700';
+            });
+            processScanPage(state.selectedScanIdx);
+          });
+        });
+
+        document.getElementById('btnRotateScan').addEventListener('click', () => {
+          if (state.selectedScanIdx < 0 || !state.scannedPages[state.selectedScanIdx]) {
+            showToast('Pilih halaman scan terlebih dahulu', 'warning');
+            return;
+          }
+          state.scannedPages[state.selectedScanIdx].rotation = (state.scannedPages[state.selectedScanIdx].rotation + 90) % 360;
+          processScanPage(state.selectedScanIdx);
+        });
+
+        // Queue selection / removal delegation
+        document.getElementById('scanPagesList').addEventListener('click', (e) => {
+          const rm = e.target.closest('[data-remove-scan]');
+          if (rm) {
+            const idx = Number(rm.dataset.removeScan);
+            state.scannedPages.splice(idx, 1);
+            state.selectedScanIdx = Math.min(state.selectedScanIdx, state.scannedPages.length - 1);
+            renderScanQueue();
+            return;
+          }
+          const card = e.target.closest('[data-scan-idx]');
+          if (card) {
+            state.selectedScanIdx = Number(card.dataset.scanIdx);
+            renderScanQueue();
+          }
+        });
+
+        document.getElementById('btnClearScanQueue').addEventListener('click', () => {
+          state.scannedPages = [];
+          state.selectedScanIdx = -1;
+          renderScanQueue();
+        });
+
+        // Scanner Multi-Format Exports
+        document.getElementById('btnSaveScanToLibrary').addEventListener('click', saveScannedToLibrary);
+        document.getElementById('btnExportPdf').addEventListener('click', async () => {
+          if (!state.scannedPages.length) { showToast('Belum ada halaman scan', 'warning'); return; }
+          const pdf = buildPdfFromScannedPages();
+          const title = (document.getElementById('scanDocTitle').value || 'Scan_Dokumen').trim();
+          await saveBlobToDevice(pdf.output('blob'), `${title.replace(/\.pdf$/i, '')}.pdf`);
+        });
+        document.getElementById('btnExportTxt').addEventListener('click', async () => {
+          if (!state.scannedPages.length) { showToast('Belum ada halaman scan', 'warning'); return; }
+          const text = await getQuickOcrForScannedPages();
+          const title = (document.getElementById('scanDocTitle').value || 'Scan_Dokumen').trim();
+          await saveBlobToDevice(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${title}.txt`);
+        });
+        document.getElementById('btnExportDocx').addEventListener('click', async () => {
+          if (!state.scannedPages.length) { showToast('Belum ada halaman scan', 'warning'); return; }
+          const text = await getQuickOcrForScannedPages();
+          const title = (document.getElementById('scanDocTitle').value || 'Scan_Dokumen').trim();
+          await exportRealDocx(title, text);
+        });
+        document.getElementById('btnExportXlsx').addEventListener('click', async () => {
+          if (!state.scannedPages.length) { showToast('Belum ada halaman scan', 'warning'); return; }
+          const text = await getQuickOcrForScannedPages();
+          const title = (document.getElementById('scanDocTitle').value || 'Scan_Dokumen').trim();
+          await exportRealXlsx(title, text);
+        });
+        document.getElementById('btnSendScanToOcr').addEventListener('click', () => {
+          if (!state.scannedPages.length) { showToast('Belum ada halaman scan', 'warning'); return; }
+          state.ocrSourceImages = state.scannedPages.map((p) => p.processedDataUrl);
+          state.ocrSourceTitle = document.getElementById('scanDocTitle').value || 'Hasil Scan Kamera';
+          state.ocrLinkedDocId = null;
+          setOcrPreview(state.ocrSourceImages[0], state.ocrSourceTitle, `${state.ocrSourceImages.length} halaman dari Kamera Scanner`);
+          switchTab('ocr');
+          showToast('Halaman scan siap diekstrak dengan AI Gemini OCR', 'info');
+        });
+
+        // ==================== OCR STUDIO EVENTS ====================
+        document.getElementById('ocrFileUpload').addEventListener('change', async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+            const buf = await file.arrayBuffer();
+            await preparePdfPagesForOcr(new Uint8Array(buf), file.name, document.getElementById('ocrPageRange').value);
+          } else {
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+              state.ocrSourceImages = [ev.target.result];
+              state.ocrSourceTitle = file.name;
+              state.ocrLinkedDocId = null;
+              setOcrPreview(ev.target.result, file.name, '1 gambar dari penyimpanan perangkat');
+            };
+            reader.readAsDataURL(file);
+          }
+          e.target.value = '';
+        });
+
+        document.getElementById('ocrDirectCam').addEventListener('change', (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            state.ocrSourceImages = [ev.target.result];
+            state.ocrSourceTitle = 'Kamera_Langsung_' + Date.now();
+            state.ocrLinkedDocId = null;
+            setOcrPreview(ev.target.result, 'Foto Kamera Langsung', 'Siap diekstrak dengan AI Gemini OCR');
+          };
+          reader.readAsDataURL(file);
+          e.target.value = '';
+        });
+
+        document.getElementById('ocrLibrarySelect').addEventListener('change', async (e) => {
+          const doc = state.docs.find((d) => d.id === e.target.value);
+          if (!doc) return;
+          await preparePdfPagesForOcr(base64ToUint8Array(doc.pdfBase64), doc.name, document.getElementById('ocrPageRange').value, doc.id);
+        });
+
+        document.getElementById('ocrPageRange').addEventListener('change', async () => {
+          const selId = document.getElementById('ocrLibrarySelect').value;
+          const doc = state.docs.find((d) => d.id === selId);
+          if (doc) {
+            await preparePdfPagesForOcr(base64ToUint8Array(doc.pdfBase64), doc.name, document.getElementById('ocrPageRange').value, doc.id);
+          }
+        });
+
+        document.getElementById('btnRunOcr').addEventListener('click', async () => {
+          if (!state.ocrSourceImages.length) {
+            showToast('Pilih sumber PDF, gambar perangkat, atau foto kamera terlebih dahulu', 'warning');
+            return;
+          }
+          const mode = document.getElementById('ocrModeSelect').value;
+          const progWrap = document.getElementById('ocrProgressWrap');
+          const progBar = document.getElementById('ocrProgressBar');
+          const progTxt = document.getElementById('ocrProgressText');
+          const progPct = document.getElementById('ocrProgressPct');
+          const btn = document.getElementById('btnRunOcr');
+
+          btn.disabled = true;
+          btn.classList.add('opacity-60');
+          progWrap.classList.remove('hidden');
+
+          const results = [];
+          try {
+            for (let i = 0; i < state.ocrSourceImages.length; i++) {
+              progTxt.textContent = `Memproses halaman ${i + 1} dari ${state.ocrSourceImages.length}...`;
+              const basePct = Math.round((i / state.ocrSourceImages.length) * 100);
+              progBar.style.width = Math.max(10, basePct) + '%';
+              progPct.textContent = Math.max(10, basePct) + '%';
+
+              const txt = await runSingleImageOcr(state.ocrSourceImages[i], mode, (p) => {
+                const overall = Math.round(((i + p / 100) / state.ocrSourceImages.length) * 100);
+                progBar.style.width = overall + '%';
+                progPct.textContent = overall + '%';
+              });
+              results.push(state.ocrSourceImages.length > 1 ? `=== Halaman ${i + 1} ===\n${txt}` : txt);
+            }
+            const combined = results.join('\n\n');
+            document.getElementById('ocrResultTextarea').value = combined;
+            updateOcrWordCount();
+            progBar.style.width = '100%';
+            progPct.textContent = '100%';
+            progTxt.textContent = 'Ekstraksi OCR selesai!';
+
+            if (state.ocrLinkedDocId) {
+              const doc = state.docs.find((d) => d.id === state.ocrLinkedDocId);
+              if (doc) { doc.ocrText = combined; await dbPut(doc); }
+            }
+            showToast('Ekstraksi OCR berhasil!', 'success');
+          } catch (err) {
+            showToast('Terjadi kesalahan OCR: ' + err.message, 'error');
+          } finally {
+            btn.disabled = false;
+            btn.classList.remove('opacity-60');
+          }
+        });
+
+        document.getElementById('ocrResultTextarea').addEventListener('input', updateOcrWordCount);
+        document.getElementById('btnCopyOcr').addEventListener('click', () => copyTextToClipboard(document.getElementById('ocrResultTextarea').value));
+        document.getElementById('btnClearOcr').addEventListener('click', () => {
+          document.getElementById('ocrResultTextarea').value = '';
+          updateOcrWordCount();
+        });
+        document.getElementById('btnOcrExportTxt').addEventListener('click', () => {
+          const txt = document.getElementById('ocrResultTextarea').value;
+          if (!txt.trim()) { showToast('Belum ada hasil OCR', 'warning'); return; }
+          saveBlobToDevice(new Blob([txt], { type: 'text/plain;charset=utf-8' }), `${state.ocrSourceTitle || 'Hasil_OCR'}.txt`);
+        });
+        document.getElementById('btnOcrExportDocx').addEventListener('click', () => {
+          const txt = document.getElementById('ocrResultTextarea').value;
+          if (!txt.trim()) { showToast('Belum ada hasil OCR', 'warning'); return; }
+          exportRealDocx(state.ocrSourceTitle || 'Hasil_OCR', txt);
+        });
+        document.getElementById('btnOcrExportXlsx').addEventListener('click', () => {
+          const txt = document.getElementById('ocrResultTextarea').value;
+          if (!txt.trim()) { showToast('Belum ada hasil OCR', 'warning'); return; }
+          exportRealXlsx(state.ocrSourceTitle || 'Hasil_OCR', txt);
+        });
+        document.getElementById('btnOcrExportPdf').addEventListener('click', () => {
+          const txt = document.getElementById('ocrResultTextarea').value;
+          if (!txt.trim()) { showToast('Belum ada hasil OCR', 'warning'); return; }
+          exportTextAsPdf(state.ocrSourceTitle || 'Hasil_OCR', txt);
+        });
+
+        // ==================== STORAGE TAB EVENTS ====================
+        document.getElementById('btnConnectFolder').addEventListener('click', async () => {
+          if (!window.showDirectoryPicker) {
+            showToast('Browser ini belum mendukung File System Access API; file tetap otomatis diunduh ke penyimpanan perangkat.', 'info');
+            return;
+          }
+          try {
+            state.deviceDirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+            document.getElementById('deviceFolderStatus').textContent = `Terhubung: /${state.deviceDirHandle.name}`;
+            document.getElementById('deviceFolderStatus').className = 'text-sm font-bold text-emerald-400';
+            showToast(`Folder perangkat "${state.deviceDirHandle.name}" berhasil dihubungkan`, 'success');
+          } catch (e) {
+            if (e.name !== 'AbortError') showToast('Gagal menghubungkan folder perangkat', 'warning');
+          }
+        });
+
+        document.getElementById('btnBackupAll').addEventListener('click', () => {
+          const payload = JSON.stringify({ app: 'Hidayat Reader', exportedAt: new Date().toISOString(), docs: state.docs });
+          saveBlobToDevice(new Blob([payload], { type: 'application/json' }), `Hidayat_Reader_Backup_${Date.now()}.json`);
+        });
+
+        document.getElementById('restoreBackupInput').addEventListener('change', async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          try {
+            const parsed = JSON.parse(await file.text());
+            if (!Array.isArray(parsed.docs)) throw new Error('Format cadangan tidak valid');
+            for (const d of parsed.docs) {
+              if (!state.docs.some((x) => x.id === d.id)) {
+                state.docs.push(d);
+                await dbPut(d);
+              }
+            }
+            renderLibrary();
+            renderStorageView();
+            showToast(`${parsed.docs.length} dokumen berhasil dipulihkan`, 'success');
+          } catch (err) {
+            showToast('Gagal memulihkan cadangan: ' + err.message, 'error');
+          }
+          e.target.value = '';
+        });
+
+        document.getElementById('btnResetDemoDocs').addEventListener('click', async () => {
+          const demos = await createSamplePdfs();
+          for (const d of demos) {
+            if (!state.docs.some((x) => x.id === d.id)) {
+              state.docs.push(d);
+              await dbPut(d);
+            }
+          }
+          renderLibrary();
+          renderStorageView();
+          showToast('Dokumen contoh dimuat ulang', 'success');
+        });
+
+        document.getElementById('storageTableBody').addEventListener('click', async (e) => {
+          const btn = e.target.closest('[data-st-action]');
+          if (!btn) return;
+          const id = btn.dataset.id;
+          const act = btn.dataset.stAction;
+          const doc = state.docs.find((d) => d.id === id);
+          if (!doc) return;
+          if (act === 'flip') {
+            await openDocInFlipbook(id);
+            switchTab('flipbook');
+          } else if (act === 'dl') {
+            saveBlobToDevice(new Blob([base64ToUint8Array(doc.pdfBase64)], { type: 'application/pdf' }), doc.name);
+          } else if (act === 'del') {
+            askConfirm(`Hapus "${doc.name}" secara permanen?`, async () => {
+              state.docs = state.docs.filter((d) => d.id !== id);
+              await dbDelete(id);
+              renderLibrary();
+              renderStorageView();
+              showToast('File dihapus dari penyimpanan', 'info');
+            });
+          }
+        });
+
+        // ==================== SETTINGS & CONFIRM MODALS ====================
+        const openSettings = () => {
+          document.getElementById('inputGeminiKey').value = state.geminiApiKey;
+          document.getElementById('selectGeminiModel').value = state.geminiModel;
+          document.getElementById('settingsModal').classList.remove('hidden');
+        };
+        document.getElementById('btnOpenSettings').addEventListener('click', openSettings);
+        document.getElementById('btnOcrOpenApiKey').addEventListener('click', openSettings);
+        document.getElementById('btnCloseSettings').addEventListener('click', () => {
+          document.getElementById('settingsModal').classList.add('hidden');
+        });
+        document.getElementById('btnSaveGeminiKey').addEventListener('click', () => {
+          state.geminiApiKey = document.getElementById('inputGeminiKey').value.trim();
+          state.geminiModel = document.getElementById('selectGeminiModel').value;
+          lsSet('hidayat_gemini_key', state.geminiApiKey);
+          lsSet('hidayat_gemini_model', state.geminiModel);
+          updateGeminiUiStatus();
+          document.getElementById('settingsModal').classList.add('hidden');
+          showToast('Pengaturan AI Gemini OCR tersimpan', 'success');
+        });
+        document.getElementById('btnClearGeminiKey').addEventListener('click', () => {
+          state.geminiApiKey = '';
+          lsRemove('hidayat_gemini_key');
+          document.getElementById('inputGeminiKey').value = '';
+          updateGeminiUiStatus();
+          showToast('API Key dihapus; OCR beralih ke mode lokal', 'info');
+        });
+
+        document.getElementById('btnConfirmCancel').addEventListener('click', () => {
+          document.getElementById('confirmModal').classList.add('hidden');
+          state.confirmCallback = null;
+        });
+        document.getElementById('btnConfirmOk').addEventListener('click', () => {
+          document.getElementById('confirmModal').classList.add('hidden');
+          if (typeof state.confirmCallback === 'function') state.confirmCallback();
+          state.confirmCallback = null;
+        });
+      }
+
+      // ==================== INITIALIZATION ====================
+      async function init() {
+        state.geminiApiKey = lsGet('hidayat_gemini_key', '');
+        state.geminiModel = lsGet('hidayat_gemini_model', 'gemini-2.5-flash');
+        updateGeminiUiStatus();
+        bindEvents();
+        switchTab('library');
+        refreshIcons();
+
+        await openDB();
+        const stored = await dbGetAll();
+        if (stored && stored.length > 0) {
+          state.docs = stored.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        } else {
+          const demos = await createSamplePdfs();
+          state.docs = demos;
+          for (const d of demos) await dbPut(d);
+        }
+        renderLibrary();
+        populateOcrDocSelect();
+      }
+
+      window.addEventListener('DOMContentLoaded', init);
+    })();
+  </script>
+</body>
+</html>
