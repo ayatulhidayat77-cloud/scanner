@@ -895,13 +895,30 @@
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
-      <p class="text-xs text-slate-400 leading-relaxed">
-        Masukkan API Key Google Gemini Anda untuk mengaktifkan <strong class="text-cyan-300">Mesin AI Gemini OCR</strong> (ekstraksi teks akurat, tabel otomatis ke Excel, ringkasan &amp; terjemahan). Key disimpan lokal di browser Anda. Tanpa API Key, aplikasi otomatis menggunakan mesin OCR lokal Tesseract.
-      </p>
+      <div class="rounded-xl bg-cyan-950/40 border border-cyan-500/30 p-3 space-y-2">
+        <p class="text-xs text-slate-200 leading-relaxed">
+          Belum punya API Key? Buat gratis di akun Google Anda lewat <strong>Google AI Studio</strong> (1 menit):
+        </p>
+        <ol class="text-[11px] text-slate-300 list-decimal list-inside space-y-0.5">
+          <li>Klik tombol di bawah lalu login dengan akun Google Anda.</li>
+          <li>Klik <strong>Create API key</strong> lalu salin kode key-nya.</li>
+          <li>Tempel di kolom berikut lalu klik <strong>Tes Koneksi</strong> &amp; <strong>Simpan</strong>.</li>
+        </ol>
+        <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer" class="w-full mt-1 py-2 px-3 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 font-semibold text-xs flex items-center justify-center gap-1.5 transition">
+          <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+          <span>Buat API Key Gratis di Google AI Studio</span>
+          <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+        </a>
+      </div>
       <div class="space-y-3">
         <div>
           <label class="block text-xs font-semibold text-slate-300 mb-1">Gemini API Key</label>
-          <input id="inputGeminiKey" type="password" placeholder="AIzaSy..." class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-cyan-500" />
+          <div class="relative">
+            <input id="inputGeminiKey" type="password" placeholder="AIzaSy..." class="w-full pl-3 pr-10 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-cyan-500" />
+            <button id="btnToggleKeyVisibility" type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200" title="Tampilkan/Sembunyikan Key">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-300 mb-1">Model Gemini Vision</label>
@@ -911,10 +928,16 @@
             <option value="gemini-2.0-flash">gemini-2.0-flash (Stabil)</option>
           </select>
         </div>
+        <div id="geminiTestStatus" class="hidden text-xs px-3 py-2 rounded-xl border"></div>
       </div>
-      <div class="flex items-center justify-end gap-2 pt-2">
-        <button id="btnClearGeminiKey" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-rose-300">Hapus Key</button>
-        <button id="btnSaveGeminiKey" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs">Simpan Pengaturan</button>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+        <button id="btnTestGeminiKey" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-cyan-300 flex items-center gap-1.5">
+          <i data-lucide="wifi" class="w-3.5 h-3.5"></i><span>Tes Koneksi</span>
+        </button>
+        <div class="flex items-center gap-2">
+          <button id="btnClearGeminiKey" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-rose-300">Hapus Key</button>
+          <button id="btnSaveGeminiKey" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs">Simpan Pengaturan</button>
+        </div>
       </div>
     </div>
   </div>
@@ -938,6 +961,14 @@
   <script>
     (function () {
       'use strict';
+
+      // =========================================================================
+      // KONFIGURASI API KEY GEMINI (OPSIONAL UNTUK PENGGUNAAN PRIBADI)
+      // Tempel API Key asli Anda dari https://aistudio.google.com/api-keys di bawah ini
+      // agar langsung aktif otomatis saat file HTML dibuka:
+      // =========================================================================
+      const DEFAULT_GEMINI_API_KEY = '';
+      const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 
       // Configure PDF.js worker
       if (window.pdfjsLib) {
@@ -2995,10 +3026,47 @@ startxref
           document.getElementById('settingsModal').classList.add('hidden');
           showToast('Pengaturan AI Gemini OCR tersimpan', 'success');
         });
+        document.getElementById('btnToggleKeyVisibility').addEventListener('click', () => {
+          const inp = document.getElementById('inputGeminiKey');
+          inp.type = inp.type === 'password' ? 'text' : 'password';
+        });
+
+        document.getElementById('btnTestGeminiKey').addEventListener('click', async () => {
+          const key = document.getElementById('inputGeminiKey').value.trim();
+          const model = document.getElementById('selectGeminiModel').value;
+          const statusBox = document.getElementById('geminiTestStatus');
+          statusBox.classList.remove('hidden');
+          if (!key) {
+            statusBox.className = 'text-xs px-3 py-2 rounded-xl border bg-amber-950/60 border-amber-500/40 text-amber-200';
+            statusBox.textContent = 'Masukkan Gemini API Key terlebih dahulu.';
+            return;
+          }
+          statusBox.className = 'text-xs px-3 py-2 rounded-xl border bg-slate-950 border-slate-700 text-slate-300';
+          statusBox.textContent = 'Menguji koneksi ke Gemini API...';
+          try {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+            const res = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ contents: [{ parts: [{ text: 'Balas dengan satu kata: OK' }] }] })
+            });
+            if (!res.ok) {
+              const err = await res.json().catch(() => ({}));
+              throw new Error(err.error?.message || `HTTP ${res.status}`);
+            }
+            statusBox.className = 'text-xs px-3 py-2 rounded-xl border bg-emerald-950/60 border-emerald-500/40 text-emerald-200';
+            statusBox.textContent = `Koneksi berhasil! Model ${model} siap digunakan untuk AI Gemini OCR.`;
+          } catch (e) {
+            statusBox.className = 'text-xs px-3 py-2 rounded-xl border bg-rose-950/60 border-rose-500/40 text-rose-200';
+            statusBox.textContent = `Koneksi gagal: ${e.message}`;
+          }
+        });
+
         document.getElementById('btnClearGeminiKey').addEventListener('click', () => {
           state.geminiApiKey = '';
           lsRemove('hidayat_gemini_key');
           document.getElementById('inputGeminiKey').value = '';
+          document.getElementById('geminiTestStatus').classList.add('hidden');
           updateGeminiUiStatus();
           showToast('API Key dihapus; OCR beralih ke mode lokal', 'info');
         });
@@ -3016,8 +3084,8 @@ startxref
 
       // ==================== INITIALIZATION ====================
       async function init() {
-        state.geminiApiKey = lsGet('hidayat_gemini_key', '');
-        state.geminiModel = lsGet('hidayat_gemini_model', 'gemini-2.5-flash');
+        state.geminiApiKey = lsGet('hidayat_gemini_key', '') || DEFAULT_GEMINI_API_KEY;
+        state.geminiModel = lsGet('hidayat_gemini_model', DEFAULT_GEMINI_MODEL);
         updateGeminiUiStatus();
         bindEvents();
         switchTab('library');
